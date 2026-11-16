@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple
 
 from .entries import _arg_strings
-from .spec import AGENTS_FILE, RECORD_SCHEMA, CALLS_FILE, FILES_SCHEMA, MESSAGES_FILE
+from .spec import AGENTS_FILE, COMMANDS_FILE, RECORD_SCHEMA, CALLS_FILE, FILES_SCHEMA, MESSAGES_FILE
 
 DEFAULT_COPY_LIMIT = 1024 * 1024          # bytes per copied file
 DEFAULT_COPY_TOTAL = 256 * 1024 * 1024    # bytes copied in all
@@ -250,6 +250,31 @@ class _Resolver:
         return None
 
 
+def _merge_logged(cmds: List[Dict[str, Any]], logged: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Add the commands a harness logged in the trace (``commands.jsonl``) to
+    those read from transcripts. Both use the same id for one tool use; a
+    transcript's entry is richer (cwd, exit code, output), so it is kept and
+    the log only fills what it lacks."""
+    by_id = {c["id"]: c for c in cmds}
+    for e in logged:
+        if not e.get("id") or not isinstance(e.get("command"), str) or not e.get("agent"):
+            continue
+        prev = by_id.get(e["id"])
+        if prev is not None:
+            for k in ("agent", "ts_start", "ts_end", "ok"):
+                if prev.get(k) is None and e.get(k) is not None:
+                    prev[k] = e[k]
+            prev["sources"] = sorted(set(prev.get("sources") or [prev.get("source")]) | {"trace"})
+            continue
+        by_id[e["id"]] = {"id": e["id"], "source": "trace", "session": e["agent"], "agent": e["agent"],
+                          "tool": e.get("tool") or "Bash", "tool_use_id": e.get("tool_use_id"),
+                          "native_id": e.get("tool_use_id"), "cwd": e.get("cwd"),
+                          "ts_start": e.get("ts_start"), "ts_end": e.get("ts_end"),
+                          "command": e["command"], "ok": e.get("ok"), "exit_code": e.get("exit_code"),
+                          "background": False, "attributed_by": "trace"}
+    return sorted(by_id.values(), key=lambda c: (c.get("ts_start") or "", c["id"]))
+
+
 def _carry_cwd(cmds: List[Dict[str, Any]], sandbox: Any) -> None:
     """Give a command its agent's working directory when its transcript has none.
     A harness with a persistent shell (Claude Code's Bash) keeps the directory a
@@ -449,7 +474,8 @@ def export(
     agent_events, bad_a = _read_counting(trace_dir / AGENTS_FILE)
     calls, bad_c = _read_counting(trace_dir / CALLS_FILE)
     messages, bad_m = _read_counting(trace_dir / MESSAGES_FILE)
-    for n, name in ((bad_a, AGENTS_FILE), (bad_c, CALLS_FILE), (bad_m, MESSAGES_FILE)):
+    logged, bad_k = _read_counting(trace_dir / COMMANDS_FILE)
+    for n, name in ((bad_a, AGENTS_FILE), (bad_c, CALLS_FILE), (bad_m, MESSAGES_FILE), (bad_k, COMMANDS_FILE)):
         if n:
             warnings.append(f"{name}: {n} torn or unreadable line(s) skipped "
                             "(a writer killed mid-line)")
@@ -535,7 +561,7 @@ def export(
         sb_files = scan_sandbox(sandbox, hash_limit=hash_limit, known=known_hashes, progress=say)
     res = _Resolver(sandbox, sb_files)
 
-    # ── commands from transcripts ──
+    # ── commands: the trace's own log, and transcripts ──
     cmds: List[Dict[str, Any]] = []
     sessions: List[Any] = []
     if commands:
@@ -548,6 +574,9 @@ def export(
             if a.get("label") is None and cmd["agent"].startswith(("ag-claude-", "ag-codex-", "ag-conjure-")):
                 a.update({"label": f"{cmd['source']} session {cmd['session'][:8]}",
                           "harness": cmd["source"], "placeholder": True})
+    cmds = _merge_logged(cmds, logged)
+    for cmd in cmds:
+        agent(cmd["agent"])
 
     for aid, a in agents.items():
         if aid.startswith("@"):

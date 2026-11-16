@@ -1,13 +1,13 @@
 """``tooltrace export``: a finished (or crashed, or killed) run's trace
-directory as a self-contained, shareable bundle.
+directory as a self-contained, shareable record.
 
 Offline: reads ``agents.jsonl``, ``calls.jsonl`` and, when present,
 ``messages.jsonl`` from the trace directory; optionally hashes a sandbox and
 reads shell commands from harness transcripts (``importers``). Writes::
 
-    <bundle>/
+    <record>/
       index.html    the viewer, data inlined; opens from disk
-      trace.json    nodes and edges (schema tooltrace-bundle/1)
+      trace.json    nodes and edges (schema tooltrace-record/1)
       prov.json     the same graph as W3C PROV-JSON
       files.json    every file: path, size, hash, the node that generated it
       files/        copies of small files, at their sandbox-relative paths
@@ -29,8 +29,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple
 
-from .records import _arg_strings
-from .spec import AGENTS_FILE, BUNDLE_SCHEMA, CALLS_FILE, FILES_SCHEMA, MESSAGES_FILE
+from .entries import _arg_strings
+from .spec import AGENTS_FILE, RECORD_SCHEMA, CALLS_FILE, FILES_SCHEMA, MESSAGES_FILE
 
 DEFAULT_COPY_LIMIT = 1024 * 1024          # bytes per copied file
 DEFAULT_COPY_TOTAL = 256 * 1024 * 1024    # bytes copied in all
@@ -38,7 +38,7 @@ COPY_MODES = ("graph", "all", "none")
 PROV_NS = "urn:tooltrace:"
 
 # A file whose mtime falls in [start - BEFORE, end + AFTER] of an activity
-# was written during it. ``AFTER`` covers the record being written after the
+# was written during it. ``AFTER`` covers the entry being written after the
 # tool returns; ``BEFORE`` only clock granularity.
 SLACK_BEFORE = 0.5
 SLACK_AFTER = 1.0
@@ -68,7 +68,7 @@ class ExportError(RuntimeError):
 
 
 def _read_counting(path: Path) -> Tuple[List[Dict[str, Any]], int]:
-    """Records and the number of torn or non-object lines skipped."""
+    """Entries and the number of torn or non-object lines skipped."""
     out: List[Dict[str, Any]] = []
     bad = 0
     try:
@@ -133,7 +133,7 @@ def scan_sandbox(root: Path, *, hash_limit: Optional[int] = None,
                  progress: Optional[Callable[[str], None]] = None) -> Dict[str, Dict[str, Any]]:
     """``{relative path: {bytes, mtime (epoch), sha256}}`` for every regular
     file under ``root`` (symlinks are not followed). Hashes reuse ``known``
-    (path, bytes, mtime ISO) -> sha256 from the call records where they match;
+    (path, bytes, mtime ISO) -> sha256 from the call entries where they match;
     files over ``hash_limit`` are listed without a hash."""
     files: Dict[str, Dict[str, Any]] = {}
     root_s = str(root)
@@ -400,7 +400,7 @@ def export(
     title: Optional[str] = None,
     progress: Optional[Callable[[str], None]] = None,
 ) -> Dict[str, Any]:
-    """Write the bundle; return a summary (counts, sizes, warnings)."""
+    """Write the record; return a summary (counts, sizes, warnings)."""
     t_begin = time.time()
     say = progress or (lambda _m: None)
     trace_dir = Path(trace_dir).expanduser().absolute()
@@ -415,15 +415,15 @@ def export(
             raise ExportError(f"--sandbox {sandbox} is not a directory")
     if out.exists() and any(out.iterdir()):
         if not force:
-            raise ExportError(f"{out} exists and is not empty (use --force to replace the bundle there)")
+            raise ExportError(f"{out} exists and is not empty (use --force to replace the record there)")
         if not (out / "trace.json").is_file():
-            raise ExportError(f"{out} is not a bundle (no trace.json); refusing to overwrite it")
+            raise ExportError(f"{out} is not a record (no trace.json); refusing to overwrite it")
         for name in ("index.html", "trace.json", "prov.json", "files.json"):
             (out / name).unlink(missing_ok=True)
         shutil.rmtree(out / "files", ignore_errors=True)
     warnings: List[str] = []
 
-    # ── records ──
+    # ── entries ──
     agent_events, bad_a = _read_counting(trace_dir / AGENTS_FILE)
     calls, bad_c = _read_counting(trace_dir / CALLS_FILE)
     messages, bad_m = _read_counting(trace_dir / MESSAGES_FILE)
@@ -583,7 +583,7 @@ def export(
                 g.edge("used", cid, fid, basis="recorded")
     for c in calls:
         if c.get("parent") and str(c["parent"]) not in g.nodes:
-            warnings.append(f"call {c['id']}: parent {c['parent']} has no record")
+            warnings.append(f"call {c['id']}: parent {c['parent']} has no entry")
 
     # ── command nodes, named files, scripts ──
     cmd_info: List[Tuple[Dict[str, Any], float, float, Set[str], Set[str]]] = []
@@ -838,10 +838,10 @@ def export(
             if row.get("node") and row["node"] in g.nodes:
                 g.nodes[row["node"]].setdefault("copied", row["copied"])
         if skipped_total:
-            warnings.append(f"{skipped_total} small file(s) not copied: the bundle reached "
+            warnings.append(f"{skipped_total} small file(s) not copied: the record reached "
                             f"its copy budget of {copy_total} bytes (--copy-total)")
     elif sandbox is None:
-        warnings.append("no --sandbox: files are listed from the call records only; "
+        warnings.append("no --sandbox: files are listed from the call entries only; "
                         "none copied, none of unknown origin detected")
 
     # ── checks for a killed run ──
@@ -894,7 +894,7 @@ def export(
     nodes = red(nodes)
     rows = [{k: v for k, v in r.items() if v not in (None, [], False) or k in ("present", "sha256", "bytes")}
             for r in red(rows)]
-    trace_doc = {"schema": BUNDLE_SCHEMA, "meta": meta, "nodes": nodes, "edges": g.edges}
+    trace_doc = {"schema": RECORD_SCHEMA, "meta": meta, "nodes": nodes, "edges": g.edges}
     files_doc = {"schema": FILES_SCHEMA, "sandbox": meta["sandbox"], "files": rows}
     prov_doc = to_prov(nodes, g.edges)
 
@@ -908,7 +908,7 @@ def export(
     sizes = {name: (out / name).stat().st_size
              for name in ("index.html", "trace.json", "prov.json", "files.json")}
     total = sum(sizes.values()) + copied_bytes
-    return {"out": str(out), "meta": meta, "sizes": sizes, "bundle_bytes": total,
+    return {"out": str(out), "meta": meta, "sizes": sizes, "record_bytes": total,
             "seconds": round(time.time() - t_begin, 1),
             "sessions": [(s.source, s.session, getattr(s, "attributed_by", None)) for s in sessions]}
 

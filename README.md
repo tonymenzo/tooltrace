@@ -1,9 +1,10 @@
 # tooltrace
 
 Provenance traces of agent runs: who did what, with which tool at which
-version, on which files, and what came out. tooltrace turns a run's trace
-into a self-contained bundle with an offline viewer, the proof of work behind
-a result an agent produced.
+version, on which files, and what came out. tooltrace turns a run's trace (the
+JSONL entries written while it ran) into the run's record: a self-contained
+directory with an offline viewer, the proof of work behind a result an agent
+produced.
 
 ![The viewer: the agent graph and one agent's tool calls](docs/viewer.png)
 
@@ -18,15 +19,15 @@ Claude Code, Codex or Conjure transcripts. Stdlib only, Python 3.10+.
 # a retroactive trace of a Conjure session (any past run)
 tooltrace import conjure runs/x/conjure-native/sessions/x -o trace/
 
-# the bundle: trace.json, prov.json (W3C PROV-JSON), files.json, files/, index.html
-tooltrace export trace/ -o bundle/ --title x \
+# the record: trace.json, prov.json (W3C PROV-JSON), files.json, files/, index.html
+tooltrace export trace/ -o record/ --title x \
     --sandbox runs/x/workspace \
     --commands conjure:runs/x/conjure-native/sessions/x \
     --commands claude:~/.claude/projects/<escaped workspace path> \
     --commands codex:runs/x/conjure-native/codex_homes
 
 # open the viewer (a node can be named: c-…, cmd-…, ag-…, m-…, f-<sha>)
-tooltrace open bundle/ c-7f3a9e01bc
+tooltrace open record/ c-7f3a9e01bc
 
 # check a trace directory against the format
 tooltrace validate trace/
@@ -46,10 +47,10 @@ file or call back to its inputs, lay the run out on a timeline, and list every
 file with its origin. `index.html#c-<id>` opens a call directly, so a note can
 link its citations to the run.
 
-## What a bundle shares
+## What a record shares
 
 By default the sandbox path, the home directory and the account's names are
-replaced (`<sandbox>`, `~`, `user`) in the bundle and in copied text files;
+replaced (`<sandbox>`, `~`, `user`) in the record and in copied text files;
 `--redact <string>` replaces more, `--no-redact` keeps everything. Files over
 `--copy-limit` (1 MB) are listed with their hash, not copied.
 

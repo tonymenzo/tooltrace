@@ -7,12 +7,12 @@ A *trace directory* holds append-only JSONL files:
 ``agents.jsonl``
     ``agent_started`` / ``agent_ended`` events.
 ``calls.jsonl``
-    one ``toolbase-call/1`` record per toolkit call.
+    one ``toolbase-call/1`` entry per toolkit call.
 ``messages.jsonl`` (optional)
     harness events: ``spawn``, ``send``, ``terminate``.
 
-A *bundle* (``tooltrace export``) holds ``trace.json``
-(``tooltrace-bundle/1``), ``files.json`` (``tooltrace-files/1``),
+A *record* (``tooltrace export``) holds ``trace.json``
+(``tooltrace-record/1``), ``files.json`` (``tooltrace-files/1``),
 ``prov.json`` (W3C PROV-JSON), ``files/`` and ``index.html``.
 
 Version policy: a schema id ends in ``/<major>``. Adding optional keys or new
@@ -32,11 +32,11 @@ CALLS_FILE = "calls.jsonl"
 MESSAGES_FILE = "messages.jsonl"
 
 CALL_SCHEMA = "toolbase-call/1"
-BUNDLE_SCHEMA = "tooltrace-bundle/1"
+RECORD_SCHEMA = "tooltrace-record/1"
 FILES_SCHEMA = "tooltrace-files/1"
 KNOWN_CALL_MAJORS = {"toolbase-call": 1}
 
-# Required keys per record kind; values may be null where FORMAT.md says so.
+# Required keys per entry kind; values may be null where FORMAT.md says so.
 AGENT_STARTED_KEYS = ("event", "id", "label", "parent", "model", "engine", "harness", "ts")
 AGENT_ENDED_KEYS = ("event", "id", "ts")
 CALL_KEYS = ("schema", "id", "agent", "ts_start", "ts_end", "toolkit", "version", "tool",

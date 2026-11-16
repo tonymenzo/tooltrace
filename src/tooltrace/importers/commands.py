@@ -119,7 +119,7 @@ def attribute(sessions: List[Session], agents: Dict[str, Dict[str, Any]],
 
 def collect(specs: Iterable[str], agents: Dict[str, Dict[str, Any]],
             calls: List[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], List[str], List[Session]]:
-    """Read every spec; return the merged command records (each with its
+    """Read every spec; return the merged command entries (each with its
     ``agent`` and ``attributed_by``), notes, and the sessions read."""
     sessions: List[Session] = []
     notes: List[str] = []

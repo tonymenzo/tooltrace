@@ -1,4 +1,4 @@
-"""Building ``toolbase-call/1`` records outside toolbase: argument
+"""Building ``toolbase-call/1`` entries outside toolbase: argument
 sanitising, result digests and the files a call names. Used by the importers
 that turn other logs (Conjure sessions) into trace directories. The rules
 match toolbase's capture so imported and captured traces read the same.
@@ -65,11 +65,11 @@ def result_digest(text: Any) -> Dict[str, Any]:
             "head": s[:RESULT_HEAD_CHARS]}
 
 
-def build_call_record(*, id: str, agent: Optional[str], toolkit: Optional[str],
+def build_call_entry(*, id: str, agent: Optional[str], toolkit: Optional[str],
                       version: Optional[str], tool: str, args: Optional[Dict[str, Any]],
                       ok: bool, error: Optional[str], result: Any, ts_start: str, ts_end: str,
                       files: List[Dict[str, Any]], parent: Optional[str] = None) -> Dict[str, Any]:
-    """One ``toolbase-call/1`` record, keys in contract order."""
+    """One ``toolbase-call/1`` entry, keys in contract order."""
     return {"schema": CALL_SCHEMA, "id": id, "agent": agent, "ts_start": ts_start,
             "ts_end": ts_end, "toolkit": toolkit, "version": version, "tool": tool,
             "args": sanitize_args(args or {}), "ok": bool(ok), "error": error,

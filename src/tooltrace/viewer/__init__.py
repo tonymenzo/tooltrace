@@ -1,8 +1,8 @@
-"""The bundle's viewer: one static ``index.html`` with its CSS, JS and data
+"""The record's viewer: one static ``index.html`` with its CSS, JS and data
 inlined, so it opens from disk with no server and no network.
 
 ``viewer.html`` is the page, ``viewer.css`` and ``viewer.js`` (plain
-JavaScript, no library) are inlined into it, and the bundle's graph and file
+JavaScript, no library) are inlined into it, and the record's graph and file
 index go into a ``<script type="application/json">`` block.
 """
 

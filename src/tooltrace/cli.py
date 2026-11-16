@@ -1,8 +1,8 @@
 """``tooltrace``: export, import, open and validate provenance traces.
 
-    tooltrace export <trace-dir> -o <bundle> [--sandbox DIR] [--commands KIND:PATH]... [--title T]
+    tooltrace export <trace-dir> -o <record-dir> [--sandbox DIR] [--commands KIND:PATH]... [--title T]
     tooltrace import conjure <session-dir> -o <trace-dir> [--sandbox DIR]
-    tooltrace open <bundle>
+    tooltrace open <record>
     tooltrace validate <trace-dir>
 """
 
@@ -34,7 +34,7 @@ def cmd_export(a: argparse.Namespace) -> int:
     except (ExportError, ValueError, FileNotFoundError) as exc:
         return _err(str(exc))
     c = r["meta"]["counts"]
-    print(f"Wrote {r['out']} ({r['bundle_bytes'] / 1e6:.1f} MB, {r['seconds']} s)")
+    print(f"Wrote {r['out']} ({r['record_bytes'] / 1e6:.1f} MB, {r['seconds']} s)")
     print(f"  {c['agents']} agents, {c['calls']} calls ({c['failed_calls']} failed), "
           f"{c['commands']} commands, {c['messages']} messages")
     print(f"  {c['files']} files ({c['unknown_origin']} of unknown origin), "
@@ -69,7 +69,7 @@ def cmd_import(a: argparse.Namespace) -> int:
 
 
 def cmd_open(a: argparse.Namespace) -> int:
-    p = Path(a.bundle).expanduser()
+    p = Path(a.record).expanduser()
     page = p / "index.html" if p.is_dir() else p
     if not page.is_file():
         return _err(f"no index.html in {p}")
@@ -94,14 +94,14 @@ def cmd_validate(a: argparse.Namespace) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="tooltrace", description="Provenance traces of agent runs: "
-                                 "export a trace as a bundle with an offline viewer, import one "
+                                 "export a trace as the run's record with an offline viewer, import one "
                                  "from a Conjure session, validate the format.")
     ap.add_argument("--version", action="version", version=f"tooltrace {__version__}")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
-    e = sub.add_parser("export", help="write a self-contained bundle with a viewer")
+    e = sub.add_parser("export", help="write a self-contained record with a viewer")
     e.add_argument("trace_dir")
-    e.add_argument("-o", "--output", required=True, help="bundle directory (must be empty unless --force)")
+    e.add_argument("-o", "--output", required=True, help="the record's directory (must be empty unless --force)")
     e.add_argument("--sandbox", help="the agents' working directory: hash its files, match them "
                    "to the calls and commands that wrote them, copy the small ones")
     e.add_argument("--commands", action="append", metavar="KIND:PATH",
@@ -117,7 +117,7 @@ def build_parser() -> argparse.ArgumentParser:
                    help="also replace this string everywhere (repeatable)")
     e.add_argument("--no-redact", action="store_true",
                    help="keep absolute paths and account names (default: <sandbox>, ~, user)")
-    e.add_argument("--force", action="store_true", help="replace an existing bundle")
+    e.add_argument("--force", action="store_true", help="replace an existing record")
     e.add_argument("-q", "--quiet", action="store_true")
     e.set_defaults(fn=cmd_export)
 
@@ -131,8 +131,8 @@ def build_parser() -> argparse.ArgumentParser:
     i.add_argument("--force", action="store_true")
     i.set_defaults(fn=cmd_import)
 
-    o = sub.add_parser("open", help="open a bundle's viewer in the browser")
-    o.add_argument("bundle")
+    o = sub.add_parser("open", help="open a record's viewer in the browser")
+    o.add_argument("record")
     o.add_argument("anchor", nargs="?", help="a node to open, e.g. c-7f3a9e01bc")
     o.add_argument("--print-url", action="store_true", help="print the file:// URL instead")
     o.set_defaults(fn=cmd_open)

@@ -50,12 +50,12 @@ def _sha(p: Path) -> str:
     return hashlib.sha256(p.read_bytes()).hexdigest()
 
 
-def _load(bundle: Path, name: str):
-    return json.loads((bundle / name).read_text(encoding="utf-8"))
+def _load(record: Path, name: str):
+    return json.loads((record / name).read_text(encoding="utf-8"))
 
 
 def _export(run, tmp_path, **kw):
-    out = tmp_path / "bundle"
+    out = tmp_path / "record"
     kw.setdefault("sandbox", run / "sandbox")
     r = export(run / "trace", out, **kw)
     return out, r
@@ -67,7 +67,7 @@ def _export(run, tmp_path, **kw):
 def test_export_nodes_and_edges(run, tmp_path):
     out, r = _export(run, tmp_path)
     doc = _load(out, "trace.json")
-    assert doc["schema"] == "tooltrace-bundle/1"
+    assert doc["schema"] == "tooltrace-record/1"
     nodes = {n["id"]: n for n in doc["nodes"]}
     kinds = {}
     for n in doc["nodes"]:
@@ -133,7 +133,7 @@ def test_files_json_and_unknown_origin(run, tmp_path):
     stray = run / "sandbox" / "notes" / "handwritten.txt"
     stray.parent.mkdir()
     stray.write_text("nothing generated me\n")
-    os.utime(stray, (1794779000.0, 1794779000.0))  # before the first record
+    os.utime(stray, (1794779000.0, 1794779000.0))  # before the first entry
     out, r = _export(run, tmp_path)
     rows = {f["path"]: f for f in _load(out, "files.json")["files"]}
     for p in (run / "sandbox").rglob("*"):
@@ -191,10 +191,10 @@ def test_export_without_sandbox_and_refuses_overwrite(run, tmp_path):
     with pytest.raises(ExportError, match="not empty"):
         export(run / "trace", out)
     export(run / "trace", out, force=True)
-    other = tmp_path / "notabundle"
+    other = tmp_path / "notarecord"
     other.mkdir()
     (other / "keep.txt").write_text("mine")
-    with pytest.raises(ExportError, match="not a bundle"):
+    with pytest.raises(ExportError, match="not a record"):
         export(run / "trace", other, force=True)
     assert (other / "keep.txt").exists()
     with pytest.raises(ExportError, match="not a trace directory"):
@@ -480,7 +480,7 @@ def test_viewer_js_parses(run, tmp_path):
 
 def test_cli_export(run, tmp_path, capsys):
     from tooltrace.cli import main
-    out = tmp_path / "bundle"
+    out = tmp_path / "record"
     rc = main(["export", str(run / "trace"), "-o", str(out), "--sandbox", str(run / "sandbox"),
                "--copy-limit", "4k", "--commands", f"conjure:{run / 'conjure'}", "-q"])
     o = capsys.readouterr().out

@@ -15,8 +15,9 @@ made before tracing existed can be exported and viewed:
   one the call saw, so it is left out). Call ids are derived from the
   tool-use ids, so a re-import gives the same ids.
 
-What capture records and this cannot: toolkit versions unless given (or found
-in ``<sandbox>/.conjure/run.json`` or the run's ``preflight.json``), inner
+What capture writes and this cannot: toolkit versions unless given (or found
+in Conjure's run file, ``<sandbox>/.conjure/run.json``, or the run's
+``preflight.json``), inner
 calls of background jobs, and file hashes as they were at the time.
 
 The session directory is only read.
@@ -32,7 +33,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from ..records import build_call_record, collect_files
+from ..entries import build_call_entry, collect_files
 from ..spec import AGENTS_FILE, CALLS_FILE, MESSAGES_FILE
 
 CALL_RE = re.compile(r"^(?:mcp__toolbase__)?([a-z][a-z0-9_]*)__([A-Z]\w*)$")
@@ -99,8 +100,8 @@ def _sandbox_from_journal(journal: List[Dict[str, Any]]) -> Optional[Path]:
 
 
 def _versions(session: Path, sandbox: Optional[Path]) -> Dict[str, str]:
-    """Toolkit versions where the run left them: ``.conjure/run.json``
-    (``toolkits``) in the sandbox, else a ``preflight.json`` (``served``)
+    """Toolkit versions where the run left them: Conjure's run file
+    (``.conjure/run.json``, ``toolkits``) in the sandbox, else a ``preflight.json`` (``served``)
     beside the Conjure store."""
     out: Dict[str, str] = {}
     if sandbox is not None:
@@ -215,7 +216,7 @@ def import_session(session: Path, out: Path, *, sandbox: Optional[Path] = None,
                 files = collect_files(tc.get("args") or {}, text, base=sandbox, **kw)
                 files = [e for e in files if _mtime(e["path"], sandbox) <= t1 + 1.0]
             cid = "c-" + hashlib.sha256(str(tid).encode()).hexdigest()[:10]
-            calls.append(build_call_record(
+            calls.append(build_call_entry(
                 id=cid, agent=aid, toolkit=toolkit, version=vers.get(toolkit), tool=tool,
                 args=tc.get("args") or {}, ok=not failed, error=text[:500] if failed else None,
                 result=text, ts_start=_iso(t0), ts_end=_iso(t1), files=files))

@@ -5,16 +5,16 @@ executable form is `tooltrace.spec` (`tooltrace validate <trace-dir>`).
 
 There are two layers:
 
-- a **trace directory**: append-only JSONL records written while a run goes
+- a **trace directory**: append-only JSONL entries written while a run goes
   (by toolbase's capture, by a harness, or after the fact by
   `tooltrace import`);
-- a **bundle**: what `tooltrace export` makes from a trace directory, for
+- a **record**, the run's record: what `tooltrace export` makes from a trace directory, for
   sharing and viewing.
 
 ## Versions
 
-Every record kind with a `schema` field names it as `<name>/<major>`
-(`toolbase-call/1`, `tooltrace-bundle/1`, `tooltrace-files/1`).
+Every entry kind with a `schema` field names it as `<name>/<major>`
+(`toolbase-call/1`, `tooltrace-record/1`, `tooltrace-files/1`).
 
 - Adding an optional key, or a new event kind, keeps the major. Readers ignore
   keys and events they do not know.
@@ -24,13 +24,13 @@ Every record kind with a `schema` field names it as `<name>/<major>`
 - `agents.jsonl` and `messages.jsonl` lines carry no `schema` field; they are
   versioned with `toolbase-call` (a breaking change to them bumps it too).
 
-The call record keeps its name `toolbase-call` because toolbase writes it;
-tooltrace owns this spec, and toolbase's tests check its records against it.
+The call entry keeps its name `toolbase-call` because toolbase writes it;
+tooltrace owns this spec, and toolbase's tests check its entries against it.
 
 ## Trace directory
 
-Append-only JSONL, one record per line, UTF-8. A writer appends each line with
-one write, so a killed run keeps every record up to the kill; at worst the
+Append-only JSONL, one entry per line, UTF-8. A writer appends each line with
+one write, so a killed run keeps every entry up to the kill; at worst the
 last line is torn, and readers skip it (`validate` reports it as a note).
 Timestamps are ISO 8601 UTC with a `Z` suffix, millisecond precision.
 
@@ -92,14 +92,14 @@ All keys required.
 `role_prompt` and `initial_message`, `send` requires `body`. Senders that are
 not agents start with `@`.
 
-## Bundle (`tooltrace export`)
+## Record (`tooltrace export`)
 
 ### Layout
 
 | File | Contents |
 |---|---|
 | `index.html` | the viewer, CSS, JS and data inlined; opens from disk, loads nothing from the network |
-| `trace.json` | `{"schema": "tooltrace-bundle/1", "meta", "nodes", "edges"}` |
+| `trace.json` | `{"schema": "tooltrace-record/1", "meta", "nodes", "edges"}` |
 | `prov.json` | the same graph as a W3C PROV-JSON document |
 | `files.json` | `{"schema": "tooltrace-files/1", "files": [...]}`, one row per file version |
 | `files/<path>` | copies of small files, at their sandbox-relative paths |
@@ -109,7 +109,7 @@ not agents start with `@`.
 - `agent`, `ag-…` (and `@user`, `@system` for Conjure's external senders): label,
   parent, model, engine, harness, `ts_start`/`ts_end`, `spawn` (the id of the
   spawn message holding the brief), `terminated`.
-- `call`, `c-…`: the `calls.jsonl` record (agent, toolkit, version, tool, args,
+- `call`, `c-…`: the `calls.jsonl` entry (agent, toolkit, version, tool, args,
   ok, error, result head and hash, parent).
 - `command`, `cmd-<10 hex>`: a shell command or file-writing tool use from a
   transcript. The id is the sha256 of the harness's tool-use id, so it is stable
@@ -157,14 +157,14 @@ is a row in `files.json`, with its inferred generator if any.
 
 **files.json rows**: `path` (sandbox-relative), `bytes`, `mtime`, `sha256`,
 `present`, `node` (graph node id, if any), `origin` (`recorded`, `inferred`,
-`unknown`), `generated_by`, `basis`, `used_by`, `copied` (bundle path),
+`unknown`), `generated_by`, `basis`, `used_by`, `copied` (record path),
 `candidates`, `before_trace` (unknown origin and older than the trace), `note`
 (a recorded version no longer in the sandbox).
 
 **Copies**: with `--copy graph` (default), the present files that are graph
 nodes and at most `--copy-limit` bytes; `--copy all` copies every sandbox file
 under the limit. Copying stops at `--copy-total`. Larger files are listed with
-their hash, so the bundle verifies them without containing them.
+their hash, so the record verifies them without containing them.
 
 **Redaction** (default): in every node, row and copied text file, the
 sandbox's absolute path becomes `<sandbox>`, the trace directory's `<trace>`,
@@ -255,7 +255,7 @@ digits) the file's provenance, or its row when no call or command names it.
 
 
 - Files written by a toolkit's background job (heptapod `SubmitJob`) are not
-  matched until the toolkit records the job's work as child calls
+  matched until the toolkit writes the job's work as child call entries
   (`child_call`); their outputs show as unknown origin.
 - Command windows are when the harness saw the command start and return; a
   background command's later writes fall outside it.

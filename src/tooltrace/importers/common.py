@@ -1,4 +1,4 @@
-"""Shared pieces of the transcript readers: the command record, its stable
+"""Shared pieces of the transcript readers: the command entry, its stable
 id, timestamps, and the per-session result a reader returns.
 
 A reader turns one harness's transcripts into ``Session`` objects, one per
@@ -152,7 +152,7 @@ def make_command(
 
 
 def iter_jsonl(path: Path) -> Iterator[Dict[str, Any]]:
-    """Records of a JSONL file, skipping blank and torn lines."""
+    """Entries of a JSONL file, skipping blank and torn lines."""
     try:
         with open(path, "r", encoding="utf-8", errors="replace") as f:
             for line in f:

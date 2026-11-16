@@ -1,0 +1,263 @@
+# The trace format
+
+This is the specification of the files tooltrace reads and writes. Its
+executable form is `tooltrace.spec` (`tooltrace validate <trace-dir>`).
+
+There are two layers:
+
+- a **trace directory**: append-only JSONL records written while a run goes
+  (by toolbase's capture, by a harness, or after the fact by
+  `tooltrace import`);
+- a **bundle**: what `tooltrace export` makes from a trace directory, for
+  sharing and viewing.
+
+## Versions
+
+Every record kind with a `schema` field names it as `<name>/<major>`
+(`toolbase-call/1`, `tooltrace-bundle/1`, `tooltrace-files/1`).
+
+- Adding an optional key, or a new event kind, keeps the major. Readers ignore
+  keys and events they do not know.
+- Removing or renaming a key, changing its type or meaning, or making an
+  optional key required, bumps the major. A reader rejects a major it does not
+  know (`tooltrace validate` reports it).
+- `agents.jsonl` and `messages.jsonl` lines carry no `schema` field; they are
+  versioned with `toolbase-call` (a breaking change to them bumps it too).
+
+The call record keeps its name `toolbase-call` because toolbase writes it;
+tooltrace owns this spec, and toolbase's tests check its records against it.
+
+## Trace directory
+
+Append-only JSONL, one record per line, UTF-8. A writer appends each line with
+one write, so a killed run keeps every record up to the kill; at worst the
+last line is torn, and readers skip it (`validate` reports it as a note).
+Timestamps are ISO 8601 UTC with a `Z` suffix, millisecond precision.
+
+### `agents.jsonl`
+
+```json
+{"event": "agent_started", "id": "ag-…", "label": "…", "parent": "ag-…" | null,
+ "model": "…" | null, "engine": "…" | null, "harness": "…" | null, "ts": "…Z"}
+{"event": "agent_ended", "id": "ag-…", "ts": "…Z"}
+```
+
+All keys required (values may be null as shown). An agent with no
+`agent_ended` is reported as never ended (the run was still going, crashed or
+was killed).
+
+### `calls.jsonl` (schema `toolbase-call/1`)
+
+```json
+{"schema": "toolbase-call/1", "id": "c-7f3a9e01bc", "agent": "ag-…",
+ "ts_start": "2026-11-15T22:18:03.120Z", "ts_end": "2026-11-15T22:19:41.002Z",
+ "toolkit": "heptapod", "version": "3.14.1", "tool": "MadGraphFromRunCard",
+ "args": {"…": "…"}, "ok": true, "error": null,
+ "result": {"sha256": "…", "head": "first 2048 characters"},
+ "files": [{"path": "samples/x/unweighted_events.lhe.gz", "bytes": 183000000,
+            "mtime": "…Z", "sha256": "…" | null}],
+ "parent": null}
+```
+
+All keys required.
+
+- `id`: unique within the directory; treat as opaque (toolbase: `c-` and 10
+  hex digits; importers derive it from the harness's tool-use id).
+- `tool`: the toolkit's own tool name; `version` the version served, or null.
+- `args`: secret-looking keys (password, token, key, secret, auth,
+  credential) replaced by `***REDACTED***`; strings over 16 kB cut.
+- `ok`: false on any failure, with the message in `error`.
+- `result`: sha256 of the full text the tool returned, and its first 2048
+  characters.
+- `files`: regular files named in the arguments or the result (or declared by
+  the toolkit) that existed when the call ended: `path` relative to the
+  toolkit's base directory (the sandbox) when under it, else absolute; `bytes`;
+  `mtime`; `sha256`, null when larger than the writer's hash limit.
+- `parent`: null, or the id of the call on whose behalf this one ran (a job's
+  inner call names its `SubmitJob`).
+
+### `messages.jsonl` (optional; written by harnesses)
+
+```json
+{"event": "spawn", "ts": "…Z", "from": "ag-…" | null, "to": "ag-…",
+ "label": "…", "role_prompt": "…", "initial_message": "…" | null,
+ "model": "…", "engine": "…", "toolkits": {…} | "…" | null}
+{"event": "send", "ts": "…Z", "from": "ag-…" | "@user" | "@system", "to": "ag-…",
+ "body": "…" | {…}, "msg_id": "msg-…", "thread_id": "msg-…"}
+{"event": "terminate", "ts": "…Z", "from": "ag-…" | "oneshot" | null, "to": "ag-…",
+ "cascade": true}
+```
+
+`event`, `ts`, `from` and `to` are required; `spawn` also requires `label`,
+`role_prompt` and `initial_message`, `send` requires `body`. Senders that are
+not agents start with `@`.
+
+## Bundle (`tooltrace export`)
+
+### Layout
+
+| File | Contents |
+|---|---|
+| `index.html` | the viewer, CSS, JS and data inlined; opens from disk, loads nothing from the network |
+| `trace.json` | `{"schema": "tooltrace-bundle/1", "meta", "nodes", "edges"}` |
+| `prov.json` | the same graph as a W3C PROV-JSON document |
+| `files.json` | `{"schema": "tooltrace-files/1", "files": [...]}`, one row per file version |
+| `files/<path>` | copies of small files, at their sandbox-relative paths |
+
+**Nodes** (`kind`, `id`):
+
+- `agent`, `ag-…` (and `@user`, `@system` for Conjure's external senders): label,
+  parent, model, engine, harness, `ts_start`/`ts_end`, `spawn` (the id of the
+  spawn message holding the brief), `terminated`.
+- `call`, `c-…`: the `calls.jsonl` record (agent, toolkit, version, tool, args,
+  ok, error, result head and hash, parent).
+- `command`, `cmd-<10 hex>`: a shell command or file-writing tool use from a
+  transcript. The id is the sha256 of the harness's tool-use id, so it is stable
+  across exports. Command text, agent, source reader(s), cwd, times, ok, exit
+  code, output head and hash, `script` (the first named script file with its
+  hash at export), `writes` for Write/Edit/apply_patch.
+- `file`, `f-<12 hex of sha256>`: one content version; `paths`, `bytes`,
+  `sha256`, `mtime`, `origin` (recorded, inferred, unknown), `present` (this
+  version is in the sandbox now), `copied`. A file with no hash (over
+  `--hash-limit`, or no sandbox) is `f-p<11 hex>` of path, size and mtime.
+- `message`: `m-<msg id>` for a send (from, to, body, thread),
+  `m-spawn-<agent>` for a spawn (role prompt, initial message, model, engine,
+  toolkits).
+
+**Edges** (`kind`, `from`, `to`, optional `ts`, `basis`, `inferred`):
+
+| kind | from → to | meaning |
+|---|---|---|
+| `spawned` | parent agent → child agent | |
+| `sent` | agent → message | |
+| `received` | message → agent | |
+| `called` | agent → call or command | |
+| `used` | call or command → file | existed before it started |
+| `generated` | call or command → file | written in its window |
+| `child_of` | call → call | a toolkit's inner call (`parent`) |
+
+A call's recorded files are `used` when their mtime is before the call started
+and `generated` when it falls in `[start − 0.5 s, end + 1 s]` (`basis:
+recorded`). Commands' edges are always `inferred: true`:
+
+- `used`, `basis: named`: a sandbox file the command names (resolved against its
+  cwd and any `cd`), unchanged since before it started.
+- `generated`, `basis: named` for Write/Edit/apply_patch paths.
+- `generated` by mtime, for every sandbox file nothing generated directly:
+  among the commands whose window holds the file's mtime, and the calls whose
+  window holds it and whose arguments name one of its directories, the one
+  that names it as a write target (`target+mtime`: `>`, `tee`, `-o`,
+  `open(…, "w")`, `savefig(…)`) wins, then one that names the file
+  (`named+mtime`), then the deepest named directory (`dir+mtime`), then the
+  shortest window. A file written in a command's window that the command does
+  not name is not attributed; `files.json` lists the commands as `candidates`.
+
+Only versions some call or command names become graph nodes; every other file
+is a row in `files.json`, with its inferred generator if any.
+
+**files.json rows**: `path` (sandbox-relative), `bytes`, `mtime`, `sha256`,
+`present`, `node` (graph node id, if any), `origin` (`recorded`, `inferred`,
+`unknown`), `generated_by`, `basis`, `used_by`, `copied` (bundle path),
+`candidates`, `before_trace` (unknown origin and older than the trace), `note`
+(a recorded version no longer in the sandbox).
+
+**Copies**: with `--copy graph` (default), the present files that are graph
+nodes and at most `--copy-limit` bytes; `--copy all` copies every sandbox file
+under the limit. Copying stops at `--copy-total`. Larger files are listed with
+their hash, so the bundle verifies them without containing them.
+
+**Redaction** (default): in every node, row and copied text file, the
+sandbox's absolute path becomes `<sandbox>`, the trace directory's `<trace>`,
+the home directory `~`, and the account's names (the login name, the home
+directory's last component, and the account's full name, matched as whole
+words) become `user`. `--redact <string>` replaces more (with `<redacted>`);
+`--no-redact` keeps everything. A copied text file that changed under
+redaction is marked `copy_redacted` (its `sha256` is of the original); a
+binary file that contains a redacted string is not copied (`not_copied`).
+
+
+### PROV mapping (`prov.json`)
+
+Everything is in the `tb:` namespace (`urn:tooltrace:`); ids are
+`tb:<node id>`, relations are blank nodes `_:e<n>`.
+
+| trace | PROV-JSON |
+|---|---|
+| agent | `agent`, `prov:type` `prov:SoftwareAgent` (`prov:Person` for `@user`), `prov:label` |
+| call | `activity`, `prov:type` `tb:ToolCall`, `prov:startTime`, `prov:endTime` |
+| command | `activity`, `prov:type` `tb:ShellCommand` |
+| file | `entity`, `prov:type` `tb:File`, `prov:location` (first path) |
+| message | `entity`, `prov:type` `tb:Message` or `tb:Spawn`, `prov:value` (body or brief) |
+| called | `wasAssociatedWith` (activity, agent) |
+| used | `used` (activity, entity) |
+| generated | `wasGeneratedBy` (entity, activity) |
+| spawned | `actedOnBehalfOf` (delegate child, responsible parent) |
+| child_of | `wasInformedBy` (informed child, informant parent) |
+| sent | `wasAttributedTo` (message, sender) |
+| received | `wasInfluencedBy` (influencee recipient, influencer message) |
+
+Other fields become `tb:<field>` attributes; structured values (arguments,
+toolkits) are JSON strings, since PROV-JSON attribute values are literals.
+Inferred edges carry `tb:inferred` and `tb:basis`.
+
+
+## Shell commands at export
+
+
+| `--commands` | Reads | Agent |
+|---|---|---|
+| `conjure:<session dir>` | `agents/<agent-id>.jsonl`: `stream_end` `tool_calls` and `tool` results | the file name (exact) |
+| `claude:<path>` | Claude Code `~/.claude/projects/<escaped cwd>/*.jsonl` (and `subagents/`): `tool_use` / `tool_result` | Conjure's identity line (`Address id: …`) in the transcript, else its toolkit calls matched to `calls.jsonl` (tool, arguments, time), else the trace's only agent |
+| `codex:<path>` | `rollout-*.jsonl` under a Codex home: `CommandExecution` items, or older `function_call`/`exec_command_end` | the home's directory name (`codex_homes/<agent-id>/`), else the identity line, else as above |
+
+A session nothing attributes gets a placeholder agent `ag-<reader>-<session>`
+and a note. The same tool use seen by two readers (Conjure and Claude Code
+share `toolu_…` ids) is merged; for a Codex agent, the rollout's commands
+replace Conjure's per-turn view.
+
+
+## The viewer
+
+
+`index.html` opens on the **agent graph**: the agents as a tree of cards in
+spawn order (label, model and engine, calls, shell commands, failures,
+duration, ended or not, messages received and sent), with the hierarchy and
+message links toggled, and zoom, pan and fit. Selecting an agent opens its
+**work sequence** beside the graph, in time order:
+
+- tool calls as boxes in the note's `agenttool` citation style (a thin orange
+  frame, the tool on the top left, `toolkit@version` on the top right, the
+  agent-relative time and duration, the arguments, the result, files with short
+  hashes and sizes; red with the error when the call failed). A box opens to
+  the full arguments, the result (JSON pretty-printed), every file read and
+  written, and a toolkit's inner calls (`parent`) nested under the call that
+  launched them;
+- shell commands and file writes as the same box with a grey frame, the
+  command in monospace, its script with hash, output, and the files it wrote
+  (marked inferred where they are);
+- the spawn brief at the top, and messages sent and received as cards between
+  the boxes.
+
+The sequence renders in chunks as it scrolls, and filters by text, kind, tool
+and failure. Secondary tabs: **Provenance** (from a file, call or command, its
+inputs to a chosen depth and what used it; dashed links are inferred),
+**Timeline** (a lane per agent), **Files** (every file, with origin,
+generator and copy). Light theme by default, dark on the toggle. `--title`
+names the run in the header.
+
+Anchors open the viewer at a node: `index.html#c-<id>` and `#cmd-<id>` open the
+agent with that box expanded, scrolled into view and highlighted; `#ag-<id>`
+opens the agent; `#m-<id>` the message; `#f-<sha256 prefix>` (8 or more hex
+digits) the file's provenance, or its row when no call or command names it.
+
+
+## Limits
+
+
+- Files written by a toolkit's background job (heptapod `SubmitJob`) are not
+  matched until the toolkit records the job's work as child calls
+  (`child_call`); their outputs show as unknown origin.
+- Command windows are when the harness saw the command start and return; a
+  background command's later writes fall outside it.
+- A script's hash is taken at export; `changed_since` marks a script modified
+  after the command ran.

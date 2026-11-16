@@ -6,4 +6,4 @@ imports them from other logs (Conjure sessions), and exports a self-contained
 record with an offline viewer. Stdlib only.
 """
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"

@@ -603,3 +603,24 @@ def test_codex_item_ids_that_repeat_stay_distinct(tmp_path):
     export(tdir, out)
     cmds = [n for n in _load(out, "trace.json")["nodes"] if n["kind"] == "command"]
     assert sorted(n["command"] for n in cmds) == ["date", "ls", "pwd"] and len({n["id"] for n in cmds}) == 3
+
+
+def test_edits_in_the_log_generate_the_files_they_write(tmp_path):
+    sb = tmp_path / "sb"
+    (sb / "scripts").mkdir(parents=True)
+    f = sb / "scripts" / "x.py"
+    f.write_text("print(1)\n")
+    os.utime(f, (2005.0, 2005.0))
+    tdir = tmp_path / "trace"
+    tdir.mkdir()
+    (tdir / "agents.jsonl").write_text(json.dumps({"event": "agent_started", "id": "ag-a", "label": "a",
+                                                   "parent": None, "ts": "1970-01-01T00:16:40.000Z"}) + "\n")
+    (tdir / "calls.jsonl").write_text("")
+    iso = lambda t: f"1970-01-01T00:{int(t) // 60:02d}:{int(t) % 60:02d}.000Z"
+    (tdir / "commands.jsonl").write_text(json.dumps(
+        {"id": "cmd-e1", "agent": "ag-a", "tool": "edit", "tool_use_id": "item_3", "ts_start": iso(2004),
+         "ts_end": iso(2006), "command": f"edit {f}", "writes": [str(f)], "ok": True}) + "\n")
+    out = tmp_path / "b"
+    export(tdir, out, sandbox=sb)
+    rows = {r["path"]: r for r in _load(out, "files.json")["files"]}
+    assert rows["scripts/x.py"]["generated_by"] == ["cmd-e1"]

@@ -256,23 +256,27 @@ def _merge_logged(cmds: List[Dict[str, Any]], logged: List[Dict[str, Any]]) -> L
     transcript's entry is richer (cwd, exit code, output), so it is kept and
     the log only fills what it lacks."""
     by_id = {c["id"]: c for c in cmds}
+    counts: Dict[str, int] = {}
     for e in logged:
+        counts[str(e.get("id"))] = counts.get(str(e.get("id")), 0) + 1
+    for n, e in enumerate(logged):
         if not e.get("id") or not isinstance(e.get("command"), str) or not e.get("agent"):
             continue
         tid = str(e.get("tool_use_id") or "")
-        if tid and not tid.startswith("toolu_"):
-            # Codex item ids (item_5) repeat across threads and turns: the id
-            # is salted with the agent and start time, as Conjure now writes it.
+        if counts.get(str(e["id"]), 0) > 1 and tid and not tid.startswith("toolu_"):
+            # A log written before Conjure salted Codex item ids (item_5
+            # repeats across threads and turns): give each its own id.
             e = dict(e, id="cmd-" + hashlib.sha256(
-                f"{e['agent']}:{tid}:{e.get('ts_start')}".encode("utf-8")).hexdigest()[:10])
+                f"{e['agent']}:{tid}:{e.get('ts_start')}:{n}".encode("utf-8")).hexdigest()[:10])
         prev = by_id.get(e["id"])
         if prev is not None:
-            for k in ("agent", "ts_start", "ts_end", "ok"):
-                if prev.get(k) is None and e.get(k) is not None:
+            for k in ("agent", "ts_start", "ts_end", "ok", "writes"):
+                if not prev.get(k) and e.get(k):
                     prev[k] = e[k]
             prev["sources"] = sorted(set(prev.get("sources") or [prev.get("source")]) | {"trace"})
             continue
         by_id[e["id"]] = {"id": e["id"], "source": "trace", "session": e["agent"], "agent": e["agent"],
+                          "writes": list(e.get("writes") or []),
                           "tool": e.get("tool") or "Bash", "tool_use_id": e.get("tool_use_id"),
                           "native_id": e.get("tool_use_id"), "cwd": e.get("cwd"),
                           "ts_start": e.get("ts_start"), "ts_end": e.get("ts_end"),

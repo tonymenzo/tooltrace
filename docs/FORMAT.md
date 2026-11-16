@@ -92,6 +92,20 @@ All keys required.
 `role_prompt` and `initial_message`, `send` requires `body`. Senders that are
 not agents start with `@`.
 
+### `commands.jsonl` (optional; written by harnesses)
+
+```json
+{"id": "cmd-<10 hex of sha256(tool_use_id)>", "agent": "ag-…", "tool": "Bash",
+ "tool_use_id": "toolu_…", "ts_start": "…Z", "ts_end": "…Z",
+ "command": "python3 scripts/reach.py", "ok": true}
+```
+
+One line per shell command an agent ran, written when its result arrives.
+The id is the one a transcript reader gives the same tool use, so export
+merges the two, keeping the transcript's richer entry (cwd, exit code,
+output). With this file present, export needs no `--commands` to show the
+run's commands.
+
 ## Record (`tooltrace export`)
 
 ### Layout

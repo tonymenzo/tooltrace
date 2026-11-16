@@ -547,3 +547,41 @@ def test_a_command_without_a_cwd_runs_where_its_agent_last_cd_ed(tmp_path):
     assert got["generated_by"] == [command_id("toolu_1")] and got["basis"] == "target+mtime"
     nodes = {n["id"]: n for n in _load(out, "trace.json")["nodes"]}
     assert nodes[command_id("toolu_1")]["cwd_inferred"] is True
+
+
+def test_the_traces_command_log_is_read_and_merged_with_transcripts(tmp_path):
+    sb = tmp_path / "sb"
+    (sb / "out").mkdir(parents=True)
+    r = sb / "out" / "r.json"
+    r.write_text("{}")
+    os.utime(r, (2005.0, 2005.0))
+    tdir = tmp_path / "trace"
+    tdir.mkdir()
+    (tdir / "agents.jsonl").write_text(json.dumps({"event": "agent_started", "id": "ag-a", "label": "a",
+                                                   "parent": None, "ts": "1970-01-01T00:16:40.000Z"}) + "\n")
+    (tdir / "calls.jsonl").write_text("")
+    iso = lambda t: f"1970-01-01T00:{int(t) // 60:02d}:{int(t) % 60:02d}.000Z"
+    logged = [{"id": command_id("toolu_1"), "agent": "ag-a", "tool": "Bash", "tool_use_id": "toolu_1",
+               "ts_start": iso(2004), "ts_end": iso(2006), "command": "python3 x.py > out/r.json", "ok": True},
+              {"id": command_id("toolu_2"), "agent": "ag-a", "tool": "Bash", "tool_use_id": "toolu_2",
+               "ts_start": iso(2010), "ts_end": iso(2011), "command": "ls", "ok": False}]
+    (tdir / "commands.jsonl").write_text("".join(json.dumps(x) + "\n" for x in logged) + '{"id": "cmd-torn"')
+    out = tmp_path / "b"
+    rep = export(tdir, out, sandbox=sb)
+    nodes = {n["id"]: n for n in _load(out, "trace.json")["nodes"] if n["kind"] == "command"}
+    assert set(nodes) == {command_id("toolu_1"), command_id("toolu_2")}
+    assert nodes[command_id("toolu_2")]["ok"] is False and nodes[command_id("toolu_1")]["source"] == "trace"
+    rows = {f["path"]: f for f in _load(out, "files.json")["files"]}
+    assert rows["out/r.json"]["generated_by"] == [command_id("toolu_1")]
+    assert any("commands.jsonl" in w for w in rep["meta"]["warnings"])
+    # a transcript of the same tool use is kept, and the log adds its source
+    tr = tmp_path / "t.jsonl"
+    tr.write_text("\n".join(json.dumps(x) for x in [
+        {"type": "assistant", "timestamp": iso(2004), "cwd": str(sb), "message": {"content": [
+            {"type": "tool_use", "id": "toolu_1", "name": "Bash", "input": {"command": "python3 x.py > out/r.json"}}]}},
+        {"type": "user", "timestamp": iso(2006), "message": {"content": [
+            {"type": "tool_result", "tool_use_id": "toolu_1", "content": "done"}]}}]) + "\n")
+    out2 = tmp_path / "c"
+    export(tdir, out2, sandbox=sb, commands=[f"claude:{tr}"])
+    n1 = {n["id"]: n for n in _load(out2, "trace.json")["nodes"]}[command_id("toolu_1")]
+    assert n1["source"] == "claude" and "trace" in n1["sources"] and n1["cwd"]

@@ -146,7 +146,11 @@ def test_files_json_and_unknown_origin(run, tmp_path):
     assert log["origin"] == "recorded" and log["generated_by"] == ["c-45e039abfa"]
     fr = rows["assays/hnl-mu-8tev/models/hnl_mu.fr"]
     assert fr["origin"] == "unknown" and set(fr["used_by"]) >= {"c-45e039abfa", "c-a1fdee71f9"}
-    assert r["meta"]["counts"]["unknown_origin"] >= 2
+    c = r["meta"]["counts"]
+    older = sum(1 for x in rows.values() if x["origin"] == "unknown" and x.get("before_trace"))
+    assert c["before_trace"] == older >= 1
+    assert c["unknown_origin"] == sum(1 for x in rows.values() if x["origin"] == "unknown"
+                                      and x["present"] and not x.get("before_trace"))
 
 
 def test_copy_limits(run, tmp_path):
@@ -513,3 +517,33 @@ def test_no_toolbase_dependency():
                          env={**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)})
     assert res.returncode == 0, res.stderr
     assert res.stdout.strip() == "False"
+
+
+def test_a_command_without_a_cwd_runs_where_its_agent_last_cd_ed(tmp_path):
+    """Conjure's transcripts record no cwd; a persistent shell keeps the
+    directory of an earlier ``cd``, so a later relative write lands there."""
+    sb = tmp_path / "sb"
+    (sb / "a" / "scripts").mkdir(parents=True)
+    f = sb / "a" / "scripts" / "x.py"
+    f.write_text("print(1)\n")
+    os.utime(f, (2005.0, 2005.0))
+    tdir = tmp_path / "trace"
+    tdir.mkdir()
+    (tdir / "agents.jsonl").write_text(json.dumps({"event": "agent_started", "id": "ag-a", "label": "a",
+                                                   "parent": None, "ts": "1970-01-01T00:16:40.000Z"}) + "\n")
+    (tdir / "calls.jsonl").write_text("")
+    tr = tmp_path / "t.jsonl"
+    iso = lambda t: f"1970-01-01T00:{int(t) // 60:02d}:{int(t) % 60:02d}.000Z"
+    rows = []
+    for i, (t, cmd) in enumerate(((1990, f"cd {sb}/a"), (2004, "cat > scripts/x.py <<'EOF'\nprint(1)\nEOF"))):
+        rows += [{"type": "assistant", "timestamp": iso(t), "message": {"content": [
+                     {"type": "tool_use", "id": f"toolu_{i}", "name": "Bash", "input": {"command": cmd}}]}},
+                 {"type": "user", "timestamp": iso(t + 2), "message": {"content": [
+                     {"type": "tool_result", "tool_use_id": f"toolu_{i}", "content": ""}]}}]
+    tr.write_text("\n".join(json.dumps(x) for x in rows) + "\n")
+    out = tmp_path / "b"
+    export(tdir, out, sandbox=sb, commands=[f"claude:{tr}"])
+    got = {r["path"]: r for r in _load(out, "files.json")["files"]}["a/scripts/x.py"]
+    assert got["generated_by"] == [command_id("toolu_1")] and got["basis"] == "target+mtime"
+    nodes = {n["id"]: n for n in _load(out, "trace.json")["nodes"]}
+    assert nodes[command_id("toolu_1")]["cwd_inferred"] is True

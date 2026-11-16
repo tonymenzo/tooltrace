@@ -250,6 +250,28 @@ class _Resolver:
         return None
 
 
+def _carry_cwd(cmds: List[Dict[str, Any]], sandbox: Any) -> None:
+    """Give a command its agent's working directory when its transcript has none.
+    A harness with a persistent shell (Claude Code's Bash) keeps the directory a
+    previous ``cd`` moved to, so a later ``cat > scripts/x.py`` is relative to it.
+    Follows each session's ``cd`` commands in time order; a command so placed is
+    marked ``cwd_inferred``."""
+    last: Dict[str, str] = {}
+    for cmd in sorted(cmds, key=lambda c: _epoch(c.get("ts_start")) or 0.0):
+        key = str(cmd.get("session") or cmd.get("agent"))
+        cwd = cmd.get("cwd")
+        if not cwd and key in last:
+            cmd["cwd"] = cwd = last[key]
+            cmd["cwd_inferred"] = True
+        base = cwd if cwd and os.path.isabs(cwd) else os.path.join(str(sandbox or ""), cwd or "")
+        for m in _CD_RE.finditer(cmd.get("command") or ""):
+            t = os.path.expanduser(m.group(1).strip("\"'"))
+            if "$" in t or t == "-":
+                break
+            base = os.path.normpath(t if os.path.isabs(t) else os.path.join(base, t))
+            last[key] = base
+
+
 def _command_mentions(cmd: Dict[str, Any], res: _Resolver
                       ) -> Tuple[List[str], Set[str], Optional[str], Set[str]]:
     """Files and directories a command names (sandbox-relative), its script
@@ -586,6 +608,7 @@ def export(
             warnings.append(f"call {c['id']}: parent {c['parent']} has no entry")
 
     # ── command nodes, named files, scripts ──
+    _carry_cwd(cmds, sandbox)
     cmd_info: List[Tuple[Dict[str, Any], float, float, Set[str], Set[str]]] = []
     for cmd in cmds:
         node = {k: v for k, v in cmd.items() if k != "kind"}
@@ -643,9 +666,16 @@ def export(
                 continue
             strs: List[str] = []
             _arg_strings(c.get("args") or {}, strs)
+            head = (c.get("result") or {}).get("head") if isinstance(c.get("result"), dict) else None
+            if isinstance(head, str):
+                strs += [m.group(0).rstrip(".:,!?") for m in _TOKEN_RE.finditer(head[:20000])]
             dirs = set()
             for s in strs:
                 r = res.rel(s)
+                if r and r != "." and r in res.files:
+                    # a tool writes beside the file it is given (a card's run
+                    # directory, a script's figures)
+                    r = os.path.dirname(r) or "."
                 if r and r != "." and r in res.dirs:
                     dirs.add(r)
             if dirs:
@@ -880,7 +910,13 @@ def export(
             "messages": sum(1 for n in nodes if n["kind"] == "message"),
             "file_nodes": len(files_by_id),
             "files": len(rows),
-            "unknown_origin": sum(1 for r in rows if r["origin"] == "unknown" and r["present"]),
+            # files written during the run that nothing accounts for; files
+            # whose mtime predates the trace (templates copied with their
+            # times kept) are counted apart
+            "unknown_origin": sum(1 for r in rows if r["origin"] == "unknown" and r["present"]
+                                  and not r.get("before_trace")),
+            "before_trace": sum(1 for r in rows if r["origin"] == "unknown" and r["present"]
+                                and r.get("before_trace")),
             "copied": copied, "copied_bytes": copied_bytes,
         },
         "options": {"copy_mode": copy_mode, "copy_limit": copy_limit, "copy_total": copy_total,

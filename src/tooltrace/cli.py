@@ -37,7 +37,8 @@ def cmd_export(a: argparse.Namespace) -> int:
     print(f"Wrote {r['out']} ({r['record_bytes'] / 1e6:.1f} MB, {r['seconds']} s)")
     print(f"  {c['agents']} agents, {c['calls']} calls ({c['failed_calls']} failed), "
           f"{c['commands']} commands, {c['messages']} messages")
-    print(f"  {c['files']} files ({c['unknown_origin']} of unknown origin), "
+    older = f", {c['before_trace']} older than the run" if c.get("before_trace") else ""
+    print(f"  {c['files']} files ({c['unknown_origin']} of unknown origin{older}), "
           f"{c['copied']} copied ({c['copied_bytes'] / 1e6:.1f} MB)")
     for w in r["meta"]["warnings"]:
         print(f"  note: {w}")

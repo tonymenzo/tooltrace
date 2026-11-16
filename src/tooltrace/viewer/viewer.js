@@ -98,7 +98,7 @@ function header() {
     ["Agents", String(agents.filter(a => !a.external).length)],
     ["Tool calls", `${c.calls ?? 0}${c.failed_calls ? ` · ${c.failed_calls} failed` : ""}`],
     ["Shell commands", String(c.commands ?? 0)],
-    ["Files", `${(c.files ?? FROWS.length).toLocaleString()}${c.unknown_origin ? ` · ${c.unknown_origin.toLocaleString()} unknown origin` : ""}`],
+    ["Files", `${(c.files ?? FROWS.length).toLocaleString()}${c.unknown_origin ? ` · ${c.unknown_origin.toLocaleString()} unknown origin` : ""}${c.before_trace ? ` · ${c.before_trace.toLocaleString()} older than the run` : ""}`],
   ];
   $("facts").replaceChildren(...facts.map(([k, v]) => h("div", null, h("dt", { text: k }), h("dd", { text: v, title: v }))));
   const w = META.warnings || [];

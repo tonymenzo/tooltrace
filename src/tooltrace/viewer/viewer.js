@@ -92,23 +92,33 @@ function header() {
   const models = [...new Set(agents.map(a => a.model).filter(Boolean))].map(shortModel).join(", ") || "—";
   const kits = new Map(); for (const n of acts) if (n.kind === "call" && n.toolkit) kits.set(n.toolkit, n.version);
   const kitStr = [...kits].map(([k, v]) => v ? `${k} ${v}` : k).join(", ") || "—";
+  const nAgents = agents.filter(a => !a.external).length;
+  const plural = (n, w) => `${n.toLocaleString()} ${w}${n === 1 ? "" : "s"}`;
+  $("stats").replaceChildren(...[
+    plural(nAgents, "agent"), plural(c.calls ?? 0, "call") + (c.failed_calls ? ` (${c.failed_calls} failed)` : ""),
+    plural(c.commands ?? 0, "command"), fmtDur(T1 - T0)].flatMap((x, i) => i ? [" \u00b7 ", x] : [x]));
   const facts = [
     ["Harness", harness], ["Models", models], ["Toolkits", kitStr],
-    ["Span", `${fmtAbs(T0).slice(0, 16)} · ${fmtDur(T1 - T0)}`],
-    ["Agents", String(agents.filter(a => !a.external).length)],
-    ["Tool calls", `${c.calls ?? 0}${c.failed_calls ? ` · ${c.failed_calls} failed` : ""}`],
+    ["Span", `${fmtAbs(T0).slice(0, 16)} \u00b7 ${fmtDur(T1 - T0)}`],
+    ["Agents", String(nAgents)],
+    ["Tool calls", `${c.calls ?? 0}${c.failed_calls ? ` \u00b7 ${c.failed_calls} failed` : ""}`],
     ["Shell commands", String(c.commands ?? 0)],
-    ["Files", `${(c.files ?? FROWS.length).toLocaleString()}${c.unknown_origin ? ` · ${c.unknown_origin.toLocaleString()} unknown origin` : ""}${c.before_trace ? ` · ${c.before_trace.toLocaleString()} older than the run` : ""}`],
+    ["Files", `${(c.files ?? FROWS.length).toLocaleString()}${c.unknown_origin ? ` \u00b7 ${c.unknown_origin.toLocaleString()} unknown origin` : ""}${c.before_trace ? ` \u00b7 ${c.before_trace.toLocaleString()} older than the run` : ""}`],
   ];
-  $("facts").replaceChildren(...facts.map(([k, v]) => h("div", null, h("dt", { text: k }), h("dd", { text: v, title: v }))));
+  $("facts").replaceChildren(...facts.flatMap(([k, v]) => [h("dt", { text: k }), h("dd", { text: v })]));
+  $("stats").title = facts.map(([k, v]) => `${k}: ${v}`).join("\n");
+  const pop = (btn, box) => {
+    $(btn).onclick = () => { for (const id of ["notes", "run"]) if (id !== box) $(id).hidden = true; $(box).hidden = !$(box).hidden; };
+    document.addEventListener("click", e => { if (!$(box).hidden && !e.target.closest(`#${box},#${btn}`)) $(box).hidden = true; });
+  };
+  pop("run-btn", "run");
   const w = META.warnings || [];
   if (w.length || META.complete === false) {
     const btn = $("notes-btn");
     btn.hidden = false;
-    btn.textContent = (META.complete === false ? "Incomplete trace · " : "") + `${w.length} note${w.length === 1 ? "" : "s"}`;
+    btn.textContent = (META.complete === false ? "incomplete \u00b7 " : "") + `${w.length} note${w.length === 1 ? "" : "s"}`;
     $("notes-list").replaceChildren(...w.map(x => h("li", { text: x })));
-    btn.onclick = () => { $("notes").hidden = !$("notes").hidden; };
-    document.addEventListener("click", e => { if (!$("notes").hidden && !e.target.closest("#notes,#notes-btn")) $("notes").hidden = true; });
+    pop("notes-btn", "notes");
   }
   const saved = (() => { try { return localStorage.getItem("tb-trace-theme"); } catch (_) { return null; } })();
   if (saved === "dark") document.documentElement.dataset.theme = "dark";
@@ -839,6 +849,12 @@ wireSeq(); wireTimeline();
 for (const id of ["p-up", "p-down"]) $(id).addEventListener("change", renderProv);
 $("p-fit").onclick = () => P.pz.fit(1);
 for (const b of document.querySelectorAll("#tabs button")) b.addEventListener("click", () => setTab(b.dataset.tab));
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape") { $("notes").hidden = true; $("run").hidden = true; return; }
+  if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest("input,select,textarea")) return;
+  const t = { 1: "agents", 2: "prov", 3: "timeline", 4: "files" }[e.key];
+  if (t) setTab(t);
+});
 let ft = 0; $("f-q").addEventListener("input", () => { clearTimeout(ft); ft = setTimeout(renderFiles, 120); });
 for (const id of ["f-origin", "f-graph"]) $(id).addEventListener("change", renderFiles);
 addEventListener("resize", () => schedule(() => { if (S.tab === "timeline") renderTimeline(); }));

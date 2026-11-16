@@ -59,23 +59,32 @@ input[type=search]:focus, select:focus { outline: 2px solid var(--focus); border
 .sw-line.msg { border-top: 2px solid var(--msg); opacity: .6; }
 .lbl { font-size: 12px; color: var(--muted); }
 
-/* header */
-#hdr { background: var(--paper); border-bottom: 1px solid var(--rule); flex: none; }
-.hdr-main { display: flex; align-items: flex-start; gap: 28px; padding: 14px 22px 10px; }
-.eyebrow { font-size: 10.5px; letter-spacing: .09em; text-transform: uppercase; color: var(--tool-ink); font-weight: 600; }
-.hdr-title h1 { font-size: 19px; line-height: 1.25; margin: 1px 0 0; font-weight: 650; letter-spacing: -.01em; white-space: nowrap; }
-.hdr-facts { display: grid; grid-template-columns: repeat(4, auto); gap: 2px 26px; margin: 2px 0 0; flex: 1; min-width: 0; }
-.hdr-facts > div { min-width: 0; }
-.hdr-facts dt { font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--faint); }
-.hdr-facts dd { margin: 0; font-size: 12.5px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.hdr-tools { display: flex; gap: 4px; align-items: center; }
-#notes-btn { color: var(--tool-ink); }
-#tabs { display: flex; gap: 2px; padding: 0 16px; }
-#tabs button { background: none; border: none; border-bottom: 2px solid transparent; padding: 7px 10px 8px; color: var(--muted); cursor: pointer; font-weight: 500; }
-#tabs button:hover { color: var(--ink); }
-#tabs button.on { color: var(--ink); border-bottom-color: var(--tool); }
-.popover { position: fixed; right: 18px; top: 62px; z-index: 30; width: 520px; max-height: 60vh; overflow: auto; background: var(--raised); border: 1px solid var(--rule-2); border-radius: 10px; box-shadow: var(--shadow-2); padding: 12px 16px; }
+/* top bar: one line, as in toolbench and Conjure */
+#hdr { display: flex; align-items: center; justify-content: space-between; gap: 16px; height: 44px; padding: 0 20px; background: var(--paper); border-bottom: 1px solid var(--rule); flex: none; white-space: nowrap; }
+.bar-left, .bar-right { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.bar-left { flex: 1; }
+.bar-right { flex: none; gap: 6px; }
+.mark { width: 8px; height: 8px; background: var(--tool); flex: none; }
+.wordmark { font-weight: 600; letter-spacing: -.01em; }
+.wm-accent { color: var(--tool-ink); }
+.slash { color: var(--rule-2); }
+.run-title { color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; max-width: 40ch; }
+#tabs { display: flex; gap: 2px; margin-left: 4px; padding-left: 14px; border-left: 1px solid var(--rule); height: 24px; align-items: center; }
+#tabs button { background: none; border: 0; border-radius: 6px; padding: 2px 10px; color: var(--muted); cursor: pointer; }
+#tabs button:hover { color: var(--tool-ink); }
+#tabs button.on { color: var(--paper); background: var(--tool); }
+.stats { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; margin-right: 6px; }
+.stats b { color: var(--ink-2); font-weight: 600; }
+.ghost { background: none; border: 0; border-radius: 6px; padding: 2px 6px; cursor: pointer; color: var(--muted); }
+.ghost:hover { color: var(--ink); background: var(--hover); }
+.ghost.warn { color: var(--tool-ink); }
+.facts { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; margin: 0; }
+.facts dt { font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--faint); padding-top: 2px; }
+.facts dd { margin: 0; color: var(--ink-2); overflow-wrap: anywhere; }
+@media (max-width: 860px) { .stats, .slash, .run-title { display: none; } #hdr { padding: 0 12px; } #tabs { padding-left: 8px; } #tabs button { padding: 2px 6px; } }
+.popover { position: fixed; right: 18px; top: 50px; z-index: 30; width: 520px; max-height: 60vh; overflow: auto; background: var(--raised); border: 1px solid var(--rule-2); border-radius: 10px; box-shadow: var(--shadow-2); padding: 12px 16px; }
 .popover h3 { margin: 0 0 6px; font-size: 13px; }
+.popover.narrow { width: 420px; }
 .popover li { margin: 4px 0; color: var(--ink-2); }
 
 /* views */

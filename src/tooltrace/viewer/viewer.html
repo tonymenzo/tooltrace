@@ -11,27 +11,27 @@
 </head>
 <body>
 <header id="hdr">
-  <div class="hdr-main">
-    <div class="hdr-title">
-      <div class="eyebrow">Provenance trace</div>
-      <h1 id="run-title">__TITLE__</h1>
-    </div>
-    <dl class="hdr-facts" id="facts"></dl>
-    <div class="hdr-tools">
-      <button class="btn ghost" id="notes-btn" hidden></button>
-      <button class="btn ghost icon" id="theme-btn" title="Light or dark theme" aria-label="Toggle theme">
-        <svg viewBox="0 0 16 16" width="15" height="15"><path d="M8 1.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13Zm0 1.5v10a5 5 0 0 1 0-10Z" fill="currentColor"/></svg>
-      </button>
-    </div>
+  <div class="bar-left">
+    <span class="mark" aria-hidden="true"></span>
+    <span class="wordmark">tool<span class="wm-accent">trace</span></span>
+    <span class="slash" aria-hidden="true">/</span>
+    <span id="run-title" class="run-title">__TITLE__</span>
+    <nav id="tabs" role="tablist" aria-label="View">
+      <button data-tab="agents" class="on" title="Agents (1)">agents</button>
+      <button data-tab="prov" title="Provenance (2)">provenance</button>
+      <button data-tab="timeline" title="Timeline (3)">timeline</button>
+      <button data-tab="files" title="Files (4)">files</button>
+    </nav>
   </div>
-  <nav id="tabs" role="tablist">
-    <button data-tab="agents" class="on">Agents</button>
-    <button data-tab="prov">Provenance</button>
-    <button data-tab="timeline">Timeline</button>
-    <button data-tab="files">Files</button>
-  </nav>
+  <div class="bar-right">
+    <span id="stats" class="stats"></span>
+    <button class="ghost warn" id="notes-btn" type="button" hidden></button>
+    <button class="ghost" id="run-btn" type="button" aria-haspopup="dialog" title="The run: harness, models, toolkits, span, files">run</button>
+    <button class="ghost" id="theme-btn" type="button" title="Light or dark theme" aria-label="Toggle theme">&#9680;</button>
+  </div>
 </header>
 <div id="notes" class="popover" hidden><h3>Export notes</h3><ul id="notes-list"></ul></div>
+<div id="run" class="popover narrow" role="dialog" aria-label="The run" hidden><dl class="facts" id="facts"></dl></div>
 
 <main id="views">
   <section class="view on" id="v-agents">

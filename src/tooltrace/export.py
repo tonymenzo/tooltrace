@@ -259,6 +259,12 @@ def _merge_logged(cmds: List[Dict[str, Any]], logged: List[Dict[str, Any]]) -> L
     for e in logged:
         if not e.get("id") or not isinstance(e.get("command"), str) or not e.get("agent"):
             continue
+        tid = str(e.get("tool_use_id") or "")
+        if tid and not tid.startswith("toolu_"):
+            # Codex item ids (item_5) repeat across threads and turns: the id
+            # is salted with the agent and start time, as Conjure now writes it.
+            e = dict(e, id="cmd-" + hashlib.sha256(
+                f"{e['agent']}:{tid}:{e.get('ts_start')}".encode("utf-8")).hexdigest()[:10])
         prev = by_id.get(e["id"])
         if prev is not None:
             for k in ("agent", "ts_start", "ts_end", "ok"):

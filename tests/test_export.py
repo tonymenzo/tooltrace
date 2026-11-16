@@ -585,3 +585,21 @@ def test_the_traces_command_log_is_read_and_merged_with_transcripts(tmp_path):
     export(tdir, out2, sandbox=sb, commands=[f"claude:{tr}"])
     n1 = {n["id"]: n for n in _load(out2, "trace.json")["nodes"]}[command_id("toolu_1")]
     assert n1["source"] == "claude" and "trace" in n1["sources"] and n1["cwd"]
+
+
+def test_codex_item_ids_that_repeat_stay_distinct(tmp_path):
+    tdir = tmp_path / "trace"
+    tdir.mkdir()
+    (tdir / "agents.jsonl").write_text("".join(json.dumps({"event": "agent_started", "id": a, "label": a,
+                                                           "parent": None, "ts": "2026-01-01T00:00:00Z"}) + "\n"
+                                               for a in ("ag-a", "ag-b")))
+    (tdir / "calls.jsonl").write_text("")
+    rows = [{"id": "cmd-same", "agent": a, "tool": "shell", "tool_use_id": "item_5", "ts_start": t, "ts_end": t,
+             "command": c, "ok": True}
+            for a, t, c in (("ag-a", "2026-01-01T00:00:01Z", "ls"), ("ag-b", "2026-01-01T00:00:02Z", "pwd"),
+                            ("ag-a", "2026-01-01T00:00:03Z", "date"))]
+    (tdir / "commands.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    out = tmp_path / "rec"
+    export(tdir, out)
+    cmds = [n for n in _load(out, "trace.json")["nodes"] if n["kind"] == "command"]
+    assert sorted(n["command"] for n in cmds) == ["date", "ls", "pwd"] and len({n["id"] for n in cmds}) == 3

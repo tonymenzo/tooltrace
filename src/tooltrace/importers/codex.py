@@ -16,9 +16,9 @@ two shapes, both read:
 command naming the files the patch adds or updates. Toolkit calls
 (``McpToolCall`` items, ``mcp__…`` function calls) are kept for agent matching.
 
-The agent: Hylo keeps one Codex home per agent at
+The agent: hylo keeps one Codex home per agent at
 ``<run>/hylo-native/codex_homes/<agent-id>/``, so a home named ``ag-…``
-gives the agent; otherwise Hylo's identity line in the first message.
+gives the agent; otherwise hylo's identity line in the first message.
 """
 
 from __future__ import annotations

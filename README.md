@@ -10,13 +10,13 @@ produced.
 
 It reads trace directories in the [trace format](docs/FORMAT.md), written by
 [toolbase](https://github.com/alexr314/toolbase)'s capture or imported after
-the fact from a Hylo session (Hylo was named Conjure before 0.3.0; both are read), and adds the agents' shell commands from
-Claude Code, Codex or Hylo transcripts. Stdlib only, Python 3.10+.
+the fact from a hylo session (hylo was named Conjure before 0.3.0; both are read), and adds the agents' shell commands from
+Claude Code, Codex or hylo transcripts. Stdlib only, Python 3.10+.
 
 ## Commands
 
 ```sh
-# a retroactive trace of a Hylo session (any past run)
+# a retroactive trace of a hylo session (any past run)
 tooltrace import hylo runs/x/hylo-native/sessions/x -o trace/
 
 # the record: trace.json, prov.json (W3C PROV-JSON), files.json, files/, index.html

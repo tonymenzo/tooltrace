@@ -9,7 +9,7 @@ line's ``timestamp``. A ``Bash`` use becomes a command; ``Write``, ``Edit``,
 write. Subagent transcripts (``<session>/subagents/*.jsonl``) are read as
 part of their parent session.
 
-The agent: Hylo's identity line (``Address id: `ag-…```) in the system
+The agent: hylo's identity line (``Address id: `ag-…```) in the system
 prompt or first message, when present; otherwise export matches the
 session's toolkit calls against the trace.
 """
@@ -143,7 +143,7 @@ def _read_file(f: Path, s: Session, sidechain: bool) -> None:
 
 
 def _identity(rec: Dict[str, Any]) -> Any:
-    """Hylo's identity line, looked for in the request shape (system
+    """hylo's identity line, looked for in the request shape (system
     prompt), queue operations and user messages."""
     for key in ("shape", "content", "message"):
         v = rec.get(key)

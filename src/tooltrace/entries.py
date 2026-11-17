@@ -1,6 +1,6 @@
 """Building ``toolbase-call/1`` entries outside toolbase: argument
 sanitising, result digests and the files a call names. Used by the importers
-that turn other logs (Hylo sessions) into trace directories. The rules
+that turn other logs (hylo sessions) into trace directories. The rules
 match toolbase's capture so imported and captured traces read the same.
 Stdlib only.
 """

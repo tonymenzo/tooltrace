@@ -59,7 +59,7 @@ input[type=search]:focus, select:focus { outline: 2px solid var(--focus); border
 .sw-line.msg { border-top: 2px solid var(--msg); opacity: .6; }
 .lbl { font-size: 12px; color: var(--muted); }
 
-/* top bar: one line, as in toolbench and Hylo */
+/* top bar: one line, as in toolbench and hylo */
 #hdr { display: flex; align-items: center; justify-content: space-between; gap: 16px; height: 44px; padding: 0 20px; background: var(--paper); border-bottom: 1px solid var(--rule); flex: none; white-space: nowrap; }
 .bar-left, .bar-right { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .bar-left { flex: 1; }

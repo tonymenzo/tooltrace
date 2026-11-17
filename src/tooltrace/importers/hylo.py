@@ -1,6 +1,6 @@
-"""Retroactive traces of Hylo sessions (Hylo before Hylo 0.3.0; the format is the same).
+"""Retroactive traces of hylo sessions (hylo before hylo 0.3.0; the format is the same).
 
-A Hylo session directory (``<store>/sessions/<session>/``) keeps a
+A hylo session directory (``<store>/sessions/<session>/``) keeps a
 ``journal.jsonl`` (spawns with their specs, sends, terminations, observed
 models) and one log per agent, ``agents/<agent-id>.jsonl`` (``stream_end``
 tool calls and ``tool`` results with epoch timestamps). ``import_session``
@@ -16,7 +16,7 @@ made before tracing existed can be exported and viewed:
   tool-use ids, so a re-import gives the same ids.
 
 What capture writes and this cannot: toolkit versions unless given (or found
-in Hylo's run file, ``<sandbox>/.hylo/run.json`` (``.conjure/run.json`` before 0.3.0), or the run's
+in hylo's run file, ``<sandbox>/.hylo/run.json`` (``.conjure/run.json`` before 0.3.0), or the run's
 ``preflight.json``), inner
 calls of background jobs, and file hashes as they were at the time.
 
@@ -38,7 +38,7 @@ from ..spec import AGENTS_FILE, CALLS_FILE, MESSAGES_FILE
 
 CALL_RE = re.compile(r"^(?:mcp__toolbase__)?([a-z][a-z0-9_]*)__([A-Z]\w*)$")
 HARNESS = "hylo"
-RUN_DIRS = (".hylo", ".conjure")          # Hylo's run directory; .conjure before 0.3.0
+RUN_DIRS = (".hylo", ".conjure")          # hylo's run directory; .conjure before 0.3.0
 NATIVE_DIRS = ("hylo-native", "conjure-native")
 
 
@@ -89,7 +89,7 @@ def find_session(path: Path) -> Path:
                 return cands[0]
             if cands:
                 raise HyloImportError(f"{d} holds {len(cands)} sessions; pass one of them")
-    raise HyloImportError(f"{path} is not a Hylo session (no journal.jsonl)")
+    raise HyloImportError(f"{path} is not a hylo session (no journal.jsonl)")
 
 
 def _sandbox_from_journal(journal: List[Dict[str, Any]]) -> Optional[Path]:
@@ -102,7 +102,7 @@ def _sandbox_from_journal(journal: List[Dict[str, Any]]) -> Optional[Path]:
 
 
 def _versions(session: Path, sandbox: Optional[Path]) -> Dict[str, str]:
-    """Toolkit versions where the run left them: Hylo's run file
+    """Toolkit versions where the run left them: hylo's run file
     (``.hylo/run.json``, or ``.conjure/run.json`` before 0.3.0; ``toolkits``) in the sandbox, else a
     ``preflight.json`` (``served``) beside the store."""
     out: Dict[str, str] = {}
@@ -132,7 +132,7 @@ def _versions(session: Path, sandbox: Optional[Path]) -> Dict[str, str]:
 def import_session(session: Path, out: Path, *, sandbox: Optional[Path] = None,
                    versions: Optional[Dict[str, str]] = None, force: bool = False,
                    hash_limit: Optional[int] = None) -> Dict[str, Any]:
-    """Write a trace directory at ``out`` from a Hylo session. Returns
+    """Write a trace directory at ``out`` from a hylo session. Returns
     counts and the sandbox used."""
     session = find_session(session)
     out = Path(out).expanduser()
@@ -186,7 +186,7 @@ def import_session(session: Path, out: Path, *, sandbox: Optional[Path] = None,
             messages.append({"event": "terminate", "ts": ts, "from": p.get("requested_by"),
                              "to": aid, "cascade": p.get("cascade")})
             agents.append({"event": "agent_ended", "id": aid, "ts": ts})
-    # Hylo ends every live agent when the session shuts down.
+    # hylo ends every live agent when the session shuts down.
     ended = {a["id"] for a in agents if a["event"] == "agent_ended"}
     last = _iso(journal[-1].get("ts") or 0)
     for a in [a for a in agents if a["event"] == "agent_started" and a["id"] not in ended]:
@@ -241,4 +241,4 @@ def _mtime(path: str, sandbox: Path) -> float:
         return float("inf")
 
 
-ConjureImportError = HyloImportError   # the name before Hylo 0.3.0
+ConjureImportError = HyloImportError   # the name before hylo 0.3.0

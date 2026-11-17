@@ -11,9 +11,9 @@ harness's own logs at export time.
     ``~/.claude/projects/<escaped cwd>/`` directory). See ``claude``.
 ``codex:<path>``
     Codex rollouts (a ``rollout-*.jsonl``, a ``sessions/`` tree, a Codex home,
-    or Hylo's ``codex_homes/`` holding one home per agent). See ``codex``.
-``hylo:<path>`` (``conjure:`` before Hylo 0.3.0)
-    Hylo's per-agent logs (a session directory with ``agents/``, or a run
+    or hylo's ``codex_homes/`` holding one home per agent). See ``codex``.
+``hylo:<path>`` (``conjure:`` before hylo 0.3.0)
+    hylo's per-agent logs (a session directory with ``agents/``, or a run
     directory). Exact agent ids; preferred when available. See ``hylo_logs``.
 
 ``collect`` reads every spec, attributes each session to a trace agent and
@@ -27,7 +27,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from .common import SHELL_TOOLS, Session, command_id, epoch
 
-KINDS = ("claude", "codex", "hylo", "conjure")   # conjure: Hylo before 0.3.0, read as hylo
+KINDS = ("claude", "codex", "hylo", "conjure")   # conjure: hylo before 0.3.0, read as hylo
 # On a duplicate tool use, fields are taken from the first reader that has them.
 _PREFERENCE = {"hylo": 0, "claude": 1, "codex": 2}
 
@@ -73,7 +73,7 @@ def _args_match(seen: Dict[str, Any], recorded: Dict[str, Any]) -> bool:
 def attribute(sessions: List[Session], agents: Dict[str, Dict[str, Any]],
               calls: List[Dict[str, Any]]) -> Tuple[Dict[str, str], List[str]]:
     """``{session key: agent id}`` and how each was decided (warnings for the
-    weak cases). Order: the reader's own agent id, Hylo's identity line,
+    weak cases). Order: the reader's own agent id, hylo's identity line,
     toolkit calls matched against the trace, the trace's only agent; else a
     placeholder agent for the session."""
     by_tool: Dict[str, List[Dict[str, Any]]] = {}
@@ -147,8 +147,8 @@ def collect(specs: Iterable[str], agents: Dict[str, Dict[str, Any]],
             both["sources"] = sorted({prev["source"], cmd["source"]}
                                      | set(prev.get("sources", [])))
             merged[cmd["id"]] = both
-    # A Codex agent logged by Hylo and by its rollout: the rollout has the
-    # real commands (exit codes, cwd, one per exec), Hylo only its own
+    # A Codex agent logged by hylo and by its rollout: the rollout has the
+    # real commands (exit codes, cwd, one per exec), hylo only its own
     # per-turn view; keep the rollout's.
     codex_agents = {c["agent"] for c in merged.values() if c["source"] == "codex"}
     out = [c for c in merged.values()

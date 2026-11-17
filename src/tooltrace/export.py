@@ -264,7 +264,7 @@ def _merge_logged(cmds: List[Dict[str, Any]], logged: List[Dict[str, Any]]) -> L
             continue
         tid = str(e.get("tool_use_id") or "")
         if counts.get(str(e["id"]), 0) > 1 and tid and not tid.startswith("toolu_"):
-            # A log written before Hylo (then Hylo) salted Codex item ids (item_5
+            # A log written before hylo (then conjure) salted Codex item ids (item_5
             # repeats across threads and turns): give each its own id.
             e = dict(e, id="cmd-" + hashlib.sha256(
                 f"{e['agent']}:{tid}:{e.get('ts_start')}:{n}".encode("utf-8")).hexdigest()[:10])

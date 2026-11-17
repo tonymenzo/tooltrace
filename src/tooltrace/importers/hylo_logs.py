@@ -1,6 +1,6 @@
-"""Hylo's per-agent logs (Conjure's before Hylo 0.3.0, the same format): ``<session>/agents/<agent-id>.jsonl``.
+"""hylo's per-agent logs (Conjure's before hylo 0.3.0, the same format): ``<session>/agents/<agent-id>.jsonl``.
 
-Hylo logs every agent's tool calls in its own format, for every engine:
+hylo logs every agent's tool calls in its own format, for every engine:
 ``{"kind": "stream_end", "tool_calls": [{"id", "name", "args"}], "ts"}`` when
 the model asks for tools, and ``{"kind": "tool", "tool_call_id", "text",
 "failed", "ts"}`` when each returns (``ts`` in epoch seconds). The file name is
@@ -78,7 +78,7 @@ def _read_file(f: Path, s: Session) -> None:
         if mcp is not None:
             s.mcp.append((mcp[1], args, u["ts"]))
             continue
-        # Hylo's Codex engine numbers its items per turn (``item_3``), so
+        # hylo's Codex engine numbers its items per turn (``item_3``), so
         # its ids are only unique within the agent: qualify them.
         uid = tid if tid.startswith(("toolu_", "call_")) else f"{s.session}:{tid}"
         if name in SHELL_TOOLS:

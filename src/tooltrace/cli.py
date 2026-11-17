@@ -48,7 +48,7 @@ def cmd_export(a: argparse.Namespace) -> int:
 
 def cmd_import(a: argparse.Namespace) -> int:
     if a.source not in ("hylo", "conjure"):
-        return _err(f"unknown source {a.source!r} (known: hylo, or conjure as before Hylo 0.3.0)")
+        return _err(f"unknown source {a.source!r} (known: hylo, or conjure as before hylo 0.3.0)")
     from .importers.hylo import HyloImportError, import_session
     versions = {}
     for v in a.version or []:
@@ -96,7 +96,7 @@ def cmd_validate(a: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="tooltrace", description="Provenance traces of agent runs: "
                                  "export a trace as the run's record with an offline viewer, import one "
-                                 "from a Hylo session, validate the format.")
+                                 "from a hylo session, validate the format.")
     ap.add_argument("--version", action="version", version=f"tooltrace {__version__}")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
@@ -107,7 +107,7 @@ def build_parser() -> argparse.ArgumentParser:
                    "to the calls and commands that wrote them, copy the small ones")
     e.add_argument("--commands", action="append", metavar="KIND:PATH",
                    help="shell commands from transcripts: claude:<path>, codex:<path>, "
-                   "hylo:<session dir> (conjure: before Hylo 0.3.0; repeatable)")
+                   "hylo:<session dir> (conjure: before hylo 0.3.0; repeatable)")
     e.add_argument("--title", help="the run's name in the viewer")
     e.add_argument("--copy", choices=["graph", "all", "none"], default="graph",
                    help="which small files to copy (default: those a call or command names)")
@@ -124,7 +124,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     i = sub.add_parser("import", help="build a trace directory from another log")
     i.add_argument("source", choices=["hylo", "conjure"], help="hylo (conjure: its name before 0.3.0)")
-    i.add_argument("path", help="a Hylo session directory (or a run holding one)")
+    i.add_argument("path", help="a hylo session directory (or a run holding one)")
     i.add_argument("-o", "--output", required=True, help="trace directory to write")
     i.add_argument("--sandbox", help="the agents' working directory (default: from the session)")
     i.add_argument("--version", action="append", metavar="TOOLKIT=VERSION",

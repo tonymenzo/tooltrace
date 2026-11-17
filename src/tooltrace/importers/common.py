@@ -22,7 +22,7 @@ from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 from ..spec import RESULT_HEAD_CHARS
 
-# Hylo's identity block, in every agent's system prompt or first message:
+# hylo's identity block, in every agent's system prompt or first message:
 #   - Address id:  `ag-wzw6pxndboggo`
 IDENTITY_RE = re.compile(r"Address id:\s*`?(ag-[A-Za-z0-9_-]+)`?")
 AGENT_ID_RE = re.compile(r"^ag-[A-Za-z0-9_-]+$")

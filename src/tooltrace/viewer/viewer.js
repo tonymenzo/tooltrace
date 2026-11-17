@@ -248,7 +248,7 @@ function agentItems(aid) {
   }
   items.sort(byTime);
   const brief = a && a.spawn && byId.get(a.spawn);
-  // Hylo also delivers the brief as the child's first message: show it once.
+  // hylo also delivers the brief as the child's first message: show it once.
   if (brief && brief.initial_message) {
     const i = items.findIndex(m => m.kind === "message" && m.event === "send" && m.to === aid && m.from === brief.from && txt(m.body).trim() === String(brief.initial_message).trim());
     if (i >= 0) items.splice(i, 1);

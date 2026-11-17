@@ -120,7 +120,7 @@ run's commands.
 
 **Nodes** (`kind`, `id`):
 
-- `agent`, `ag-…` (and `@user`, `@system` for Hylo's external senders): label,
+- `agent`, `ag-…` (and `@user`, `@system` for hylo's external senders): label,
   parent, model, engine, harness, `ts_start`/`ts_end`, `spawn` (the id of the
   spawn message holding the brief), `terminated`.
 - `call`, `c-…`: the `calls.jsonl` entry (agent, toolkit, version, tool, args,
@@ -220,14 +220,14 @@ Inferred edges carry `tb:inferred` and `tb:basis`.
 
 | `--commands` | Reads | Agent |
 |---|---|---|
-| `hylo:<session dir>` (`conjure:` before Hylo 0.3.0) | `agents/<agent-id>.jsonl`: `stream_end` `tool_calls` and `tool` results | the file name (exact) |
-| `claude:<path>` | Claude Code `~/.claude/projects/<escaped cwd>/*.jsonl` (and `subagents/`): `tool_use` / `tool_result` | Hylo's identity line (`Address id: …`) in the transcript, else its toolkit calls matched to `calls.jsonl` (tool, arguments, time), else the trace's only agent |
+| `hylo:<session dir>` (`conjure:` before hylo 0.3.0) | `agents/<agent-id>.jsonl`: `stream_end` `tool_calls` and `tool` results | the file name (exact) |
+| `claude:<path>` | Claude Code `~/.claude/projects/<escaped cwd>/*.jsonl` (and `subagents/`): `tool_use` / `tool_result` | hylo's identity line (`Address id: …`) in the transcript, else its toolkit calls matched to `calls.jsonl` (tool, arguments, time), else the trace's only agent |
 | `codex:<path>` | `rollout-*.jsonl` under a Codex home: `CommandExecution` items, or older `function_call`/`exec_command_end` | the home's directory name (`codex_homes/<agent-id>/`), else the identity line, else as above |
 
 A session nothing attributes gets a placeholder agent `ag-<reader>-<session>`
-and a note. The same tool use seen by two readers (Hylo and Claude Code
+and a note. The same tool use seen by two readers (hylo and Claude Code
 share `toolu_…` ids) is merged; for a Codex agent, the rollout's commands
-replace Hylo's per-turn view.
+replace hylo's per-turn view.
 
 
 ## The viewer

@@ -30,7 +30,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 AGENTS_FILE = "agents.jsonl"
 CALLS_FILE = "calls.jsonl"
 MESSAGES_FILE = "messages.jsonl"
-# Shell commands a harness wrote as they ran (Conjure): id, agent, tool,
+# Shell commands a harness wrote as they ran (Hylo): id, agent, tool,
 # tool_use_id, ts_start, ts_end, command, ok.
 COMMANDS_FILE = "commands.jsonl"
 

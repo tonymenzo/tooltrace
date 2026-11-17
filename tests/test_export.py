@@ -25,7 +25,7 @@ from tooltrace.export import ExportError, export, file_node_id, parse_size
 from tooltrace.importers import commands as readers
 from tooltrace.importers import claude as claude_reader
 from tooltrace.importers import codex as codex_reader
-from tooltrace.importers import conjure_logs as conjure_reader
+from tooltrace.importers import hylo_logs as conjure_reader
 from tooltrace.importers.common import command_id
 
 FIX = Path(__file__).parent / "fixtures" / "hnl-mini"
@@ -354,12 +354,12 @@ def test_codex_reader(run, tmp_path):
 
 def test_collect_merges_and_prefers(run):
     cmds, notes, sessions = readers.collect(
-        [f"conjure:{run / 'conjure'}", f"claude:{run / 'claude'}", f"codex:{run / 'codex'}"],
+        [f"hylo:{run / 'conjure'}", f"claude:{run / 'claude'}", f"codex:{run / 'codex'}"],
         {}, [])
     ids = [c["id"] for c in cmds]
     assert len(ids) == len(set(ids))
     build = [c for c in cmds if c["agent"] == BUILD]
-    assert build and all(set(c.get("sources", [])) == {"claude", "conjure"} for c in build if c["tool"] == "Bash")
+    assert build and all(set(c.get("sources", [])) == {"claude", "hylo"} for c in build if c["tool"] == "Bash")
     # the Codex agent's commands come from its rollout, not Conjure's view
     w = [c for c in cmds if c["agent"] == WRITER]
     assert w and all(c["source"] == "codex" for c in w)

@@ -10,21 +10,21 @@ produced.
 
 It reads trace directories in the [trace format](docs/FORMAT.md), written by
 [toolbase](https://github.com/alexr314/toolbase)'s capture or imported after
-the fact from a Conjure session, and adds the agents' shell commands from
-Claude Code, Codex or Conjure transcripts. Stdlib only, Python 3.10+.
+the fact from a Hylo session (Hylo was named Conjure before 0.3.0; both are read), and adds the agents' shell commands from
+Claude Code, Codex or Hylo transcripts. Stdlib only, Python 3.10+.
 
 ## Commands
 
 ```sh
-# a retroactive trace of a Conjure session (any past run)
-tooltrace import conjure runs/x/conjure-native/sessions/x -o trace/
+# a retroactive trace of a Hylo session (any past run)
+tooltrace import hylo runs/x/hylo-native/sessions/x -o trace/
 
 # the record: trace.json, prov.json (W3C PROV-JSON), files.json, files/, index.html
 tooltrace export trace/ -o record/ --title x \
     --sandbox runs/x/workspace \
-    --commands conjure:runs/x/conjure-native/sessions/x \
+    --commands hylo:runs/x/hylo-native/sessions/x \
     --commands claude:~/.claude/projects/<escaped workspace path> \
-    --commands codex:runs/x/conjure-native/codex_homes
+    --commands codex:runs/x/hylo-native/codex_homes
 
 # open the viewer (a node can be named: c-…, cmd-…, ag-…, m-…, f-<sha>)
 tooltrace open record/ c-7f3a9e01bc

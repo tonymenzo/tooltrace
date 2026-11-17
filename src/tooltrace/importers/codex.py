@@ -16,9 +16,9 @@ two shapes, both read:
 command naming the files the patch adds or updates. Toolkit calls
 (``McpToolCall`` items, ``mcp__…`` function calls) are kept for agent matching.
 
-The agent: Conjure keeps one Codex home per agent at
-``<run>/conjure-native/codex_homes/<agent-id>/``, so a home named ``ag-…``
-gives the agent; otherwise Conjure's identity line in the first message.
+The agent: Hylo keeps one Codex home per agent at
+``<run>/hylo-native/codex_homes/<agent-id>/``, so a home named ``ag-…``
+gives the agent; otherwise Hylo's identity line in the first message.
 """
 
 from __future__ import annotations

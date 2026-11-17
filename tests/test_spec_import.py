@@ -173,3 +173,16 @@ def test_redacts_account_names_and_extra_strings(tmp_path, monkeypatch):
     out2 = tmp_path / "raw"
     export(run / "trace", out2, sandbox=run / "sandbox", redact=False, copy_mode="all")
     assert b"alicex" in (out2 / "trace.json").read_bytes()
+
+
+def test_import_hylo_and_its_run_file(session, tmp_path):
+    """``import hylo`` reads the same sessions, and the toolkit versions come from
+    ``.hylo/run.json`` before ``.conjure/run.json``."""
+    store, sandbox = session
+    (sandbox / ".conjure").mkdir(exist_ok=True)
+    (sandbox / ".conjure" / "run.json").write_text(json.dumps({"toolkits": {"heptapod": "0.0.1"}}))
+    (sandbox / ".hylo").mkdir(exist_ok=True)
+    (sandbox / ".hylo" / "run.json").write_text(json.dumps({"toolkits": {"heptapod": "9.9.9"}}))
+    assert main(["import", "hylo", str(store / "sessions" / "s1"), "-o", str(tmp_path / "t")]) == 0
+    r = import_session(store / "sessions" / "s1", tmp_path / "t2", sandbox=sandbox)
+    assert r["versions"].get("heptapod") == "9.9.9"

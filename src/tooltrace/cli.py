@@ -1,7 +1,7 @@
 """``tooltrace``: export, import, open and validate provenance traces.
 
     tooltrace export <trace-dir> -o <record-dir> [--sandbox DIR] [--commands KIND:PATH]... [--title T]
-    tooltrace import conjure <session-dir> -o <trace-dir> [--sandbox DIR]
+    tooltrace import hylo <session-dir> -o <trace-dir> [--sandbox DIR]
     tooltrace open <record>
     tooltrace validate <trace-dir>
 """
@@ -47,9 +47,9 @@ def cmd_export(a: argparse.Namespace) -> int:
 
 
 def cmd_import(a: argparse.Namespace) -> int:
-    if a.source != "conjure":
-        return _err(f"unknown source {a.source!r} (known: conjure)")
-    from .importers.conjure import ConjureImportError, import_session
+    if a.source not in ("hylo", "conjure"):
+        return _err(f"unknown source {a.source!r} (known: hylo, or conjure as before Hylo 0.3.0)")
+    from .importers.hylo import HyloImportError, import_session
     versions = {}
     for v in a.version or []:
         k, sep, val = v.partition("=")
@@ -59,7 +59,7 @@ def cmd_import(a: argparse.Namespace) -> int:
     try:
         r = import_session(Path(a.path), Path(a.output), sandbox=Path(a.sandbox) if a.sandbox else None,
                            versions=versions, force=a.force)
-    except ConjureImportError as exc:
+    except HyloImportError as exc:
         return _err(str(exc))
     print(f"Wrote {r['out']}: {r['agents']} agents, {r['calls']} calls, {r['messages']} messages")
     print(f"  session {r['session']}")
@@ -96,7 +96,7 @@ def cmd_validate(a: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="tooltrace", description="Provenance traces of agent runs: "
                                  "export a trace as the run's record with an offline viewer, import one "
-                                 "from a Conjure session, validate the format.")
+                                 "from a Hylo session, validate the format.")
     ap.add_argument("--version", action="version", version=f"tooltrace {__version__}")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
@@ -107,7 +107,7 @@ def build_parser() -> argparse.ArgumentParser:
                    "to the calls and commands that wrote them, copy the small ones")
     e.add_argument("--commands", action="append", metavar="KIND:PATH",
                    help="shell commands from transcripts: claude:<path>, codex:<path>, "
-                   "conjure:<session dir> (repeatable)")
+                   "hylo:<session dir> (conjure: before Hylo 0.3.0; repeatable)")
     e.add_argument("--title", help="the run's name in the viewer")
     e.add_argument("--copy", choices=["graph", "all", "none"], default="graph",
                    help="which small files to copy (default: those a call or command names)")
@@ -123,8 +123,8 @@ def build_parser() -> argparse.ArgumentParser:
     e.set_defaults(fn=cmd_export)
 
     i = sub.add_parser("import", help="build a trace directory from another log")
-    i.add_argument("source", choices=["conjure"])
-    i.add_argument("path", help="a Conjure session directory (or a run holding one)")
+    i.add_argument("source", choices=["hylo", "conjure"], help="hylo (conjure: its name before 0.3.0)")
+    i.add_argument("path", help="a Hylo session directory (or a run holding one)")
     i.add_argument("-o", "--output", required=True, help="trace directory to write")
     i.add_argument("--sandbox", help="the agents' working directory (default: from the session)")
     i.add_argument("--version", action="append", metavar="TOOLKIT=VERSION",

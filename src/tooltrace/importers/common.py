@@ -22,7 +22,7 @@ from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 from ..spec import RESULT_HEAD_CHARS
 
-# Conjure's identity block, in every agent's system prompt or first message:
+# Hylo's identity block, in every agent's system prompt or first message:
 #   - Address id:  `ag-wzw6pxndboggo`
 IDENTITY_RE = re.compile(r"Address id:\s*`?(ag-[A-Za-z0-9_-]+)`?")
 AGENT_ID_RE = re.compile(r"^ag-[A-Za-z0-9_-]+$")
@@ -36,7 +36,7 @@ SHELL_TOOLS = {"Bash", "shell", "exec_command", "local_shell", "container.exec",
 @dataclass
 class Session:
     """One agent session's commands, as read from one transcript."""
-    source: str                       # "claude" | "codex" | "conjure"
+    source: str                       # "claude" | "codex" | "hylo"
     session: str                      # transcript's own session id
     path: str                         # transcript file (for warnings only)
     agent: Optional[str] = None       # trace agent id, when the transcript says it

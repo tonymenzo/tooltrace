@@ -29,7 +29,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple
 
-from .entries import _arg_strings
+from .entries import _arg_strings, sha256_file
 from .spec import AGENTS_FILE, COMMANDS_FILE, RECORD_SCHEMA, CALLS_FILE, FILES_SCHEMA, MESSAGES_FILE
 
 DEFAULT_COPY_LIMIT = 1024 * 1024          # bytes per copied file
@@ -160,8 +160,16 @@ def scan_sandbox(root: Path, *, hash_limit: Optional[int] = None,
     if progress and todo:
         total = sum(files[r]["bytes"] for r in todo)
         progress(f"hashing {len(todo)} sandbox files ({total / 1e6:.0f} MB)")
+    def digest_of(rel: str) -> Optional[str]:
+        # cached by path, size and mtime for the life of the process
+        full = os.path.join(root_s, rel)
+        try:
+            return sha256_file(full, os.stat(full))
+        except OSError:
+            return None
+
     with ThreadPoolExecutor(max_workers=min(8, (os.cpu_count() or 2))) as ex:
-        for rel, digest in zip(todo, ex.map(lambda r: _sha256(os.path.join(root_s, r)), todo)):
+        for rel, digest in zip(todo, ex.map(digest_of, todo)):
             files[rel]["sha256"] = digest
     return files
 

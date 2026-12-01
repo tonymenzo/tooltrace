@@ -93,7 +93,7 @@ def test_import_takes_toolbase_call_ids(tmp_path):
     r = read_session(s)
     by = {c["args"]["query"]: c for c in r["calls"]}
     assert by["Z"]["id"] == "c-0123456789"
-    assert by["Z"]["result"] == {"sha256": hashlib.sha256(b'{"n": 1}').hexdigest(), "head": '{"n": 1}'}
+    assert by["Z"]["result"] == {"sha256": hashlib.sha256(b'{"n": 1}').hexdigest(), "head": '{"n": 1}', "chars": 8}
     assert by["W"]["id"] == "c-00000000ab" and by["W"]["ok"] is False and by["W"]["error"] == "Error: no"
     assert by["H"]["id"] == "c-" + hashlib.sha256(b"toolu_C").hexdigest()[:10]
 

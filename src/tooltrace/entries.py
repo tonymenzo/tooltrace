@@ -62,7 +62,7 @@ def sanitize_args(args: Dict[str, Any], max_str: Optional[int] = ARG_STR_MAX) ->
 def result_digest(text: Any) -> Dict[str, Any]:
     s = "" if text is None else (text if isinstance(text, str) else str(text))
     return {"sha256": hashlib.sha256(s.encode("utf-8", "replace")).hexdigest(),
-            "head": s[:RESULT_HEAD_CHARS]}
+            "head": s[:RESULT_HEAD_CHARS], "chars": len(s)}
 
 
 def build_call_entry(*, id: str, agent: Optional[str], toolkit: Optional[str],
@@ -123,7 +123,7 @@ def sha256_file(path: str, st: os.stat_result) -> str:
             h.update(chunk)
     digest = h.hexdigest()
     with _hash_cache_guard:
-        if len(_hash_cache) > 10000:
+        if len(_hash_cache) > 200000:
             _hash_cache.clear()
         _hash_cache[key] = digest
     return digest

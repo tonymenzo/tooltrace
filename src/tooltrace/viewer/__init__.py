@@ -1,9 +1,19 @@
-"""The record's viewer: one static ``index.html`` with its CSS, JS and data
-inlined, so it opens from disk with no server and no network.
+"""The viewer: one stylesheet and one script, used two ways.
 
-``viewer.html`` is the page, ``viewer.css`` and ``viewer.js`` (plain
-JavaScript, no library) are inlined into it, and the record's graph and file
-index go into a ``<script type="application/json">`` block.
+``viewer.css`` and ``viewer.js`` (plain JavaScript, no library, no build
+step) are the whole viewer. A host application serves them as static files
+(``assets()`` says where they are) and mounts the viewer in an element of its
+own page::
+
+    TooltraceViewer.mount(element, {data} | {url}, options)
+
+``render`` makes the record's standalone ``index.html`` from the same two
+files: both inlined with the record's data, so it opens from disk with no
+server and no network.
+
+``data`` is what either takes: the record's graph with its file index
+compacted. ``tooltrace.session.viewer_data`` builds it for a hylo session
+without writing a record.
 """
 
 from __future__ import annotations
@@ -14,6 +24,43 @@ from pathlib import Path
 from typing import Any, Dict, List
 
 HERE = Path(__file__).resolve().parent
+CSS_FILE = "viewer.css"
+JS_FILE = "viewer.js"
+# The element the script mounts into when it finds it (the standalone page).
+ROOT_ID = "tooltrace-root"
+DATA_ID = "tooltrace-data"
+
+_PAGE = """<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="generator" content="tooltrace export">
+<title>{title} · tooltrace</title>
+<style>
+{css}
+</style>
+</head>
+<body class="tooltrace-page">
+<div id="{root}" data-tooltrace-standalone></div>
+<script type="application/json" id="{data_id}">{data}</script>
+<script>
+{js}
+</script>
+</body>
+</html>
+"""
+
+
+def assets() -> Dict[str, Any]:
+    """Where the viewer's static files are, for a host to serve: ``{"dir":
+    Path, "css": Path, "js": Path, "files": ["viewer.css", "viewer.js"],
+    "global": "TooltraceViewer", "root_class": "tooltrace"}``. Serve the two
+    files from one origin with the page (``style-src 'self'`` and
+    ``script-src 'self'`` are enough; the script uses no ``eval`` and adds no
+    inline script or handler attribute)."""
+    return {"dir": HERE, "css": HERE / CSS_FILE, "js": HERE / JS_FILE,
+            "files": [CSS_FILE, JS_FILE], "global": "TooltraceViewer", "root_class": "tooltrace"}
 
 
 def _asset(name: str) -> str:
@@ -38,21 +85,24 @@ def compact_files(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
     return {"dirs": list(dirs), "rows": out}
 
 
-def embed_json(data: Any) -> str:
+def data(trace_doc: Dict[str, Any], file_rows: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """What the viewer takes: ``{"meta", "nodes", "edges", "files"}`` from a
+    record's ``trace.json`` document and its ``files.json`` rows."""
+    return {"meta": trace_doc.get("meta", {}), "nodes": trace_doc.get("nodes", []),
+            "edges": trace_doc.get("edges", []), "files": compact_files(file_rows)}
+
+
+def embed_json(obj: Any) -> str:
     """JSON safe inside a ``<script>`` element: no ``</`` and no ``<!--``."""
-    s = json.dumps(data, ensure_ascii=False, separators=(",", ":"), default=str)
+    s = json.dumps(obj, ensure_ascii=False, separators=(",", ":"), default=str)
     return s.replace("<!--", "\\u003c!--").replace("</", "<\\/")
 
 
 def render(trace_doc: Dict[str, Any], file_rows: List[Dict[str, Any]]) -> str:
-    data = {"meta": trace_doc.get("meta", {}), "nodes": trace_doc.get("nodes", []),
-            "edges": trace_doc.get("edges", []), "files": compact_files(file_rows)}
-    page = _asset("viewer.html")
-    meta = data["meta"]
+    """The standalone page: the stylesheet, the data and the script inlined."""
+    d = data(trace_doc, file_rows)
+    meta = d["meta"]
     title = _html.escape(str(meta.get("title") or meta.get("session") or "trace"))
-    page = page.replace("__TITLE__", title)
-    head, _, rest = page.partition("/*__CSS__*/")
-    mid, _, tail = rest.partition("/*__JS__*/")
-    pre_data, _, post_data = mid.partition("__DATA__")
-    return "".join([head, _asset("viewer.css"), pre_data, embed_json(data), post_data,
-                    _asset("viewer.js"), tail])
+    js = _asset(JS_FILE).replace("</script", "<\\/script")
+    return _PAGE.format(title=title, css=_asset(CSS_FILE), root=ROOT_ID, data_id=DATA_ID,
+                        data=embed_json(d), js=js)

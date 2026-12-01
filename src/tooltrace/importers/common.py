@@ -103,7 +103,7 @@ def clock_offset(gaps: List[float]) -> Tuple[float, int]:
 def digest(text: Any) -> Dict[str, Any]:
     s = "" if text is None else (text if isinstance(text, str) else str(text))
     return {"sha256": hashlib.sha256(s.encode("utf-8", "replace")).hexdigest(),
-            "head": s[:RESULT_HEAD_CHARS]}
+            "head": s[:RESULT_HEAD_CHARS], "chars": len(s)}
 
 
 def text_of(content: Any) -> str:

@@ -427,7 +427,7 @@ def test_command_inference(tmp_path):
 
 
 def _embedded(html: str):
-    m = re.search(r'<script type="application/json" id="trace-data">(.*?)</script>', html, re.S)
+    m = re.search(r'<script type="application/json" id="tooltrace-data">(.*?)</script>', html, re.S)
     assert m, "no embedded data"
     return json.loads(m.group(1))
 
@@ -452,8 +452,8 @@ def test_viewer_embeds_data_and_anchors(run, tmp_path):
     # the anchor router knows each prefix
     for prefix in ("c|cmd", "^f-", "location.hash", "hashchange"):
         assert prefix in html
-    # the agent graph and the work sequence with its tool-call boxes
-    for part in ('id="graph-canvas"', 'id="seq"', '"tbox"', "focusItem", 'data-theme="light"'):
+    # the page is the mount point, the data, and the one script and stylesheet
+    for part in ("data-tooltrace-standalone", "TooltraceViewer", ".tooltrace .tt-box", "focusItem"):
         assert part in html, part
     assert len(html) < 2_000_000
 
@@ -463,7 +463,7 @@ def test_viewer_title(run, tmp_path):
     r = export(run / "trace", out, title="hnl <run>")
     assert r["meta"]["title"] == "hnl <run>"
     html = (out / "index.html").read_text(encoding="utf-8")
-    assert "<title>hnl &lt;run&gt; · provenance trace</title>" in html and "hnl <run>" not in html.split("<script")[0]
+    assert "<title>hnl &lt;run&gt; · tooltrace</title>" in html and "hnl <run>" not in html.split("<script")[0]
 
 
 def test_viewer_js_parses(run, tmp_path):

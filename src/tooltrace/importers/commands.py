@@ -153,7 +153,8 @@ def collect(specs: Iterable[str], agents: Dict[str, Dict[str, Any]],
     codex_agents = {c["agent"] for c in merged.values() if c["source"] == "codex"}
     out = [c for c in merged.values()
            if not (c["source"] == "hylo" and c["agent"] in codex_agents
-                   and c["tool"] in SHELL_TOOLS and not str(c["tool_use_id"]).startswith("toolu_"))]
+                   and (c["tool"] in SHELL_TOOLS or c["tool"] == "edit")
+                   and not str(c["tool_use_id"]).startswith("toolu_"))]
     out.sort(key=lambda c: (c.get("ts_start") or "", c["id"]))
     return out, notes, sessions
 

@@ -302,6 +302,9 @@ def read_session(session: Path, *, sandbox: Optional[Path] = None,
                 result=text, ts_start=_iso(t0), ts_end=_iso(t1), files=found)
             if res is None:
                 entry["pending"] = True
+            # the harness's own id for this use, so a host that shows the same
+            # log (a chat) can open the call it is looking at
+            entry["tool_use_id"] = u["uid"]
             calls.append(entry)
     calls.sort(key=lambda c: c["ts_start"])
     # the manifest lists every toolkit installed; keep those this run called or was told

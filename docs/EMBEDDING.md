@@ -63,11 +63,12 @@ credentials) and `handle.ready` is a promise that resolves to the handle.
 | `linkFor(id)` | `"#" + id` | the link "Copy link" puts on the clipboard |
 | `title` | the record's | the run's name |
 | `brand` | `true` | `false` hides the wordmark and the run's name in the bar |
+| `bar` | `"top"` | `"sub"`: the bar (the four views, the counts, the run) is a lower row with no background of its own, for a host that has a top bar already |
 | `themeToggle` | `false` | show the viewer's own light/dark button |
 
 | handle | |
 |---|---|
-| `open(id)` | open a node or a tab by name; false when the trace has none. An `f-` id may be any sha256 prefix of 4 or more digits |
+| `open(id)` | open a node or a tab by name; false when the trace has none. An `f-` id may be any sha256 prefix of 4 or more digits. The harness's own id for a tool use (`toolu_…`, `call_…`, `<agent>:item_3`; a node's `tool_use_id`, for a hylo session) opens that call or command, so a host that shows the same log can link to it |
 | `setTheme("dark" \| "light" \| "auto")` | with `tokens: "own"`; a host with its own tokens switches them itself |
 | `setData(data)` | show other data (a running session), keeping the tab, the agent, what is open and the scroll position |
 | `destroy()` | remove the viewer's element and every listener and observer it added |

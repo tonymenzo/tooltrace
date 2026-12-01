@@ -210,6 +210,9 @@
 
 /* ── top bar: one line ──────────────────────────────────────────────── */
 .tooltrace .tt-top { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 16px; height: 44px; padding: 0 20px; background: var(--header); border-bottom: 1px solid var(--tt-rule); white-space: nowrap; }
+/* Under a host's own top bar (bar: "sub"): a row of the page, not a second bar. */
+.tooltrace.tt-subbar .tt-top { height: 36px; padding: 0 14px; background: transparent; }
+.tooltrace.tt-subbar .tt-popover { top: 42px; }
 .tooltrace .tt-bar-left, .tooltrace .tt-bar-right { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .tooltrace .tt-bar-left { flex: 1 1 auto; }
 .tooltrace .tt-bar-right { flex: 0 1 auto; gap: 6px; }

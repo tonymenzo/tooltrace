@@ -804,6 +804,8 @@ def build(
                 "args": c.get("args"), "result": c.get("result"), "parent": c.get("parent")}
         if c.get("pending"):
             node["pending"] = True
+        if c.get("tool_use_id"):
+            node["tool_use_id"] = c["tool_use_id"]
         g.add(node)
         if c.get("agent"):
             g.edge("called", str(c["agent"]), cid, ts=c.get("ts_start"))

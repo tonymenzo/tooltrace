@@ -68,7 +68,7 @@ function mount(el, source, options) {
   if (!(el instanceof Element)) throw new TypeError("TooltraceViewer.mount: the first argument is an element");
   options = Object.assign({}, options);
   const ac = new AbortController();
-  const root = h("div", { class: "tooltrace" + (options.tokens === "host" ? " tt-host-tokens" : "") + (options.page ? " tt-page" : "") });
+  const root = h("div", { class: "tooltrace" + (options.tokens === "host" ? " tt-host-tokens" : "") + (options.page ? " tt-page" : "") + (options.bar === "sub" ? " tt-subbar" : "") });
   let inst = null, dead = false;
   const state = { tab: "agents", agent: null, open: new Set(), prov: null, file: null };
   const handle = {
@@ -1201,6 +1201,8 @@ function create(root, D, O, S, mountSignal) {
     }
     if (/^(c|cmd)-/.test(id) && id.length >= 6) for (const n of acts) if (n.id.startsWith(id)) return { id: n.id };
     if (/^m-/.test(id)) { const k = "m-" + id.slice(2).replace(/^msg-/, ""); if (byId.has(k)) return { id: k }; }
+    // the harness's id for a tool use (toolu_…, call_…, <agent>:item_3), as a host's own log has it
+    for (const n of acts) if (n.tool_use_id && n.tool_use_id === id) return { id: n.id };
     return null;
   }
   function go(id, opts) {

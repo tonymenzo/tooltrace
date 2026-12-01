@@ -153,6 +153,14 @@ def test_script_is_clean_under_a_strict_csp_and_defines_one_global():
         assert res.returncode == 0, res.stderr
 
 
+def test_a_host_opens_a_tool_use_by_the_harness_id_and_puts_the_bar_under_its_own():
+    # handle.open("toolu_…"): resolved against the nodes' tool_use_id
+    assert "n.tool_use_id === id" in JS
+    # bar: "sub" is one class on the root and rules under it, nothing else
+    assert 'options.bar === "sub" ? " tt-subbar"' in JS
+    assert re.search(r"\.tooltrace\.tt-subbar \.tt-top \{[^}]*background: transparent", CSS)
+
+
 def test_standalone_page_is_made_of_the_same_two_files(tmp_path):
     out = tmp_path / "rec"
     export(FIX / "trace", out)
@@ -199,6 +207,9 @@ def test_session_viewer_data_writes_nothing(hylo_session, tmp_path):
     # how much of a long result the record holds is said, not hidden
     assert done["result"]["chars"] == 5000 and len(done["result"]["head"]) == 2048
     assert running["pending"] is True and d["meta"]["counts"]["pending_calls"] == 1
+    # the harness's own id is on the call and on the command, for a host that shows the same log
+    assert (done["tool_use_id"], running["tool_use_id"]) == ("toolu_1", "toolu_3")
+    assert next(n for n in d["nodes"] if n["kind"] == "command")["tool_use_id"] == "toolu_2"
     agent = next(n for n in d["nodes"] if n["kind"] == "agent")
     assert agent["ts_end"] is None
     assert d["files"]["dirs"] == [""] and [r[1] for r in d["files"]["rows"]] == ["card.dat"]

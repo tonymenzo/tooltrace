@@ -39,24 +39,24 @@ way; `tb trace export` calls tooltrace when it is installed.
 
 ## The viewer
 
-One static `index.html`, no server and no network. It opens on the agents as
-a tree (who spawned whom) beside the run's summary: harness, models, toolkit
-versions, counts, the exporter's notes and every failure. Selecting an agent
-shows its work in order: tool calls as boxes (the tool and `toolkit@version`
-set into the frame, state, time and duration, arguments, result, files as
-chips with short hashes that open to the full entry, links to what made its
-inputs and what used its outputs), shell commands, the harness's own tools
-(Read, Grep, Skill), briefs and messages between them. Failures are red, a
-call with no result is amber. Long arguments and results are folded with a
-count of what is hidden, and a result says how much of it the record holds.
-Secondary views trace a file or call back to its inputs, lay the run out on a
-timeline, and list every file with its origin. `index.html#c-<id>` opens a
-call directly, so a note can link its citations to the run. Keys `1` to `4`
-switch views and `/` goes to the search.
+One static `index.html`, no server and no network. It opens on the agent
+graph: the agents as cards in spawn order, with lines for who spawned whom
+and arcs for who wrote to whom, panned by dragging and zoomed with the
+wheel. Selecting an agent shows its work in order beside the graph: tool
+calls as boxes in the style of a Phenomaton note's citations (the tool and
+`toolkit@version` on an orange frame, state, time and duration, arguments,
+result, files with hashes, failures in red), shell commands in grey, the
+harness's own tools (Read, Grep, Skill) fainter, briefs and messages between
+them. Long arguments and results are folded with a count of what is hidden,
+a result says how much of it the record holds, and a file's row opens to its
+path, full hash, size and origin. Secondary views trace a file or call back
+to its inputs, lay the run out on a timeline, and list every file with its
+origin. `index.html#c-<id>` opens a call directly, so a note can link its
+citations to the run. Keys `1` to `4` switch views and `/` goes to the search.
 
-The look is hylo's (panes with their titles in the border, one monospace
-face, dark by default and light on a light system), and every colour, font
-and radius is a CSS variable with hylo's name, so a host recolours it.
+Light by default, dark on the toggle. The typeface and the shapes of the
+boxes, graph cards and edges are hylo's; every colour, font and radius is a
+CSS variable with hylo's name, so a host recolours the viewer.
 
 ## In another application
 

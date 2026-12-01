@@ -290,25 +290,32 @@ and are repeated only when they failed.
 
 `index.html` is `viewer.css` and `viewer.js` inlined with the data
 (`docs/EMBEDDING.md` has the same two files mounted in a host page). It opens
-on the **Agents** view: the agents as a tree in spawn order (state, label,
-failures, calls, shell commands, model, duration) and, beside it, the run's
-summary: harness, models, toolkit versions, span, counts, the exporter's
-notes, and every failed call and command. Selecting an agent shows its
-**work in order**:
+on the **agent graph**: the agents as cards in spawn order (a state dot and
+the label, model and engine, calls, shell commands, failures, duration,
+messages received and sent), with elbows for the hierarchy and, on the
+right, one arc per pair of agents that exchanged messages, with the count and
+an arrowhead for each direction used. Hierarchy and Messages toggle the two;
+the graph pans by dragging (or the arrow keys) and zooms with the wheel (or
+`+`, `-`, Fit). A narrow container shows the same agents as an indented list.
+The run's facts (harness, models, toolkit versions, span, counts, every
+failed call and command) and the exporter's notes are in the bar's Run and
+notes popovers. Selecting an agent opens its **work in order** beside the
+graph:
 
 - tool calls as boxes: the tool on the frame's top left, `toolkit@version`
   on the top right, then state (ok, failed, running, refused), the time from
   the agent's start, the clock time, the duration and the id (which copies a
   link). Closed, a box shows its arguments and result on one line each and
-  its files as chips. Open, it has the error, every argument (a long one
+  the files it wrote. Open, it has the error, every argument (a long one
   folded, with the count of characters hidden; one cut at capture says how
   many were not recorded), the result (JSON pretty-printed, with how much of
   it the record holds and its sha256), the files in and out, links to the
   calls and commands that made its inputs and used its outputs, and a
   toolkit's inner calls (`parent`) nested;
-- a file chip has the file's name and the first 8 digits of its hash, dashed
-  when the link is inferred; it opens to the path, the full sha256, size,
-  time and origin, with Open, Trace provenance and Show in Files;
+- a file's row has its path (a long one gives up its directories before its
+  name), the first 8 digits of its hash and its size, marked when the link is
+  inferred; it opens to the full sha256, time and origin, with Open, Trace
+  provenance and Show in Files;
 - shell commands and file writes as the same box with a quiet frame, the
   command, its script with hash, output, and the files it wrote; the
   harness's own tools as a slighter box;
@@ -320,14 +327,14 @@ laid out; it filters by text, kind (tool calls, shell, harness, messages),
 tool and failure. Other views: **Provenance** (from a file, call or command,
 its inputs to a chosen number of steps and what used it; dashed links are
 inferred), **Timeline** (a lane per agent), **Files** (every file, with
-origin, generator and copy; only the rows on screen are in the page). Dark by
-default, light on a light system or the toggle. `--title` names the run.
+origin, generator and copy; only the rows on screen are in the page). Light
+by default, dark on the toggle. `--title` names the run.
 
 Anchors open the viewer at a node: `index.html#c-<id>` and `#cmd-<id>` open the
 agent with that box expanded, scrolled into view and outlined; `#ag-<id>`
 opens the agent; `#m-<id>` the message; `#f-<sha256 prefix>` (4 or more hex
 digits) the file's provenance, or its row when no call or command names it.
-An id the trace does not have says so on the run's summary.
+An id the trace does not have says so in a notice.
 
 
 ## Limits

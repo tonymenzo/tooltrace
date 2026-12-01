@@ -54,7 +54,7 @@ credentials) and `handle.ready` is a promise that resolves to the handle.
 | option | default | |
 |---|---|---|
 | `tokens` | `"own"` | `"host"`: declare no colours, fonts or radius; take hylo's tokens from the page by inheritance |
-| `theme` | follow the system | `"dark"`, `"light"` or `"auto"` (with `tokens: "own"`) |
+| `theme` | `"light"` | `"light"`, `"dark"`, or `"auto"` to follow the system (with `tokens: "own"`) |
 | `hash` | `false` | read `location.hash` on mount and on `hashchange`, and write it on navigation |
 | `open` | none | a node to open on mount |
 | `onNavigate(id, {tab, kind})` | none | called when the reader moves: `id` is the node (`c-…`, `cmd-…`, `ag-…`, `m-…`, `f-<12 hex>`) or null, `tab` one of `agents`, `prov`, `timeline`, `files`. Not called for `handle.open` |
@@ -68,14 +68,15 @@ credentials) and `handle.ready` is a promise that resolves to the handle.
 | handle | |
 |---|---|
 | `open(id)` | open a node or a tab by name; false when the trace has none. An `f-` id may be any sha256 prefix of 4 or more digits |
-| `setTheme("dark" \| "light" \| "auto")` | |
+| `setTheme("light" \| "dark" \| "auto")` | with `tokens: "own"`; a host with its own tokens switches them itself |
 | `setData(data)` | show other data (a running session), keeping the tab, the agent, what is open and the scroll position |
 | `destroy()` | remove the viewer's element and every listener and observer it added |
 | `element`, `ready` | the root element; a promise for `{url}` |
 
 ## What the host can rely on
 
-- One global, `TooltraceViewer`. No element ids. Every CSS rule is under
+- One global, `TooltraceViewer`. No element ids but one generated per mount
+  for the graph's arrowhead marker (`tt<random>-arr`). Every CSS rule is under
   `.tooltrace` (and `.tooltrace-page` for the standalone page), with a reset
   for the elements inside, so bare element rules of the host (`button`, `h2`,
   `pre`) do not reach in and nothing reaches out.
@@ -84,29 +85,39 @@ credentials) and `handle.ready` is a promise that resolves to the handle.
   'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'` (and does
   not need `'unsafe-inline'` for styles: positions are set through the CSSOM).
 - Layout follows the container's width, not the window's (container
-  queries at 1020, 760 and 460 px).
+  queries at 1100, 760 and 460 px; under 760 the agent graph gives way to the
+  same agents as a list).
 - Listeners on `window` and `document` are tied to the mount and removed by
   `destroy()`.
 
 ## Recolouring
 
-Every colour, font and radius is a CSS custom property with hylo's name:
-`--bg`, `--bg-2`, `--bg-3`, `--fg`, `--dim`, `--faint`, `--green` (the
-accent), `--green-soft`, `--green-mid`, `--amber`, `--amber-soft`, `--red`,
-`--red-soft`, `--cyan`, `--header`, `--border`, `--border-quiet`, `--radius`,
-`--mono`, `--fs`. `--tool` is the tool call's frame and falls back to
-`--cyan`; the `-soft` tokens fall back to a mix of their colour.
+The design is tooltrace's own (a light page, an orange accent, a dark
+variant); the typeface, type scale and the shapes of boxes, graph cards and
+edges are hylo's. Every colour, font and radius is a CSS custom property
+with hylo's name, so one set of variables recolours both: `--bg`, `--bg-2`,
+`--bg-3`, `--fg`, `--dim`, `--faint`, `--green` (the accent, whatever its
+colour: orange by default), `--green-soft`, `--green-mid`, `--amber`,
+`--amber-soft`, `--red`, `--red-soft`, `--cyan` (messages and links),
+`--header`, `--border`, `--border-quiet` (card borders), `--radius`,
+`--mono`, `--fs`. Two more are the viewer's and optional: `--tool` (the tool
+call's frame; falls back to the accent) and `--ok` (falls back to
+`--green-mid`). The graph's lines, arcs and arrowheads use them too.
+
+- With `tokens: "own"` (the default, and the standalone page) the viewer
+  declares tooltrace's light values, and the dark ones under
+  `[data-theme="dark"]` (or a dark system with `theme: "auto"`). Override any
+  of them on the root:
+
+```css
+.tooltrace.tooltrace { --green: #1a7f37; --tool: #c86400; }
+```
 
 - With `tokens: "host"` the viewer declares none of them. A page that
   defines them on `:root` (hylo, or a skin of hylo) recolours the viewer and
-  itself with one stylesheet, and its own light/dark switch carries through.
-- With `tokens: "own"` (the default, and the standalone page) the viewer
-  declares hylo's dark values, and the light ones under
-  `[data-theme="light"]` or a light system. Override any of them on the root:
-
-```css
-.tooltrace.tooltrace { --green: #ffffff; --border: #ffffff; --header: #000000; }
-```
+  itself with one stylesheet, and its own light/dark switch carries through:
+  under hylo's tokens the accent and the tool frames are green, under a
+  white-on-black skin they are white.
 
 ## How it was checked
 

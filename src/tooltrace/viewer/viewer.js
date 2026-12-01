@@ -5,7 +5,10 @@
    The viewer lives inside `element`, at whatever size that is, under one
    root class (`tooltrace`). It defines one global (`TooltraceViewer`), adds
    no inline script, style attribute or handler attribute, uses no eval, and
-   `handle.destroy()` removes everything it added. See docs/EMBEDDING.md. */
+   `handle.destroy()` removes everything it added. See docs/EMBEDDING.md.
+
+   The design is tooltrace's own; the typeface and the shapes of its boxes,
+   graph nodes and edges are hylo's. */
 (function (global) {
 "use strict";
 
@@ -46,6 +49,7 @@ function num(n) { return Number(n || 0).toLocaleString("en-US"); }
 function plural(n, w) { return `${num(n)} ${w}${n === 1 ? "" : "s"}`; }
 function fmtBytes(b) { if (b == null) return "—"; const u = ["B", "kB", "MB", "GB", "TB"]; let i = 0, v = b; while (v >= 1000 && i < 4) { v /= 1000; i++; } return (i ? v.toFixed(v < 10 ? 1 : 0) : v) + " " + u[i]; }
 function fmtDur(x) { if (x == null || isNaN(x)) return ""; if (x < 1) return Math.round(x * 1000) + " ms"; if (x < 60) return x.toFixed(x < 10 ? 1 : 0) + " s"; const m = Math.floor(x / 60), r = Math.round(x % 60); if (m < 60) return m + " min " + String(r).padStart(2, "0") + " s"; return Math.floor(m / 60) + " h " + String(m % 60).padStart(2, "0") + " min"; }
+function fmtShort(x) { if (x < 60) return Math.round(x) + " s"; const m = Math.round(x / 60); return m < 60 ? m + " min" : Math.floor(m / 60) + " h " + String(m % 60).padStart(2, "0"); }
 function fmtOffset(d) { d = Math.max(0, d); const hh = Math.floor(d / 3600), mm = Math.floor(d % 3600 / 60), ss = Math.floor(d % 60); return "+" + (hh ? hh + ":" + String(mm).padStart(2, "0") : mm) + ":" + String(ss).padStart(2, "0"); }
 function fmtAbs(t) { return t == null ? "" : new Date(t * 1000).toISOString().replace("T", " ").replace(/\.\d+Z$/, " UTC"); }
 function fmtClock(t) { return t == null ? "" : new Date(t * 1000).toISOString().slice(11, 19) + " UTC"; }
@@ -71,8 +75,8 @@ function mount(el, source, options) {
     element: root,
     /** Open a node: c-…, cmd-…, ag-…, m-…, f-<sha256 prefix>, or a tab's name. False when the trace has none. */
     open(id) { return inst ? inst.go(String(id || "").replace(/^#/, ""), { silent: true }) : false; },
-    /** "dark", "light", or "auto" (follow the system). */
-    setTheme(t) { if (t === "dark" || t === "light") root.dataset.theme = t; else delete root.dataset.theme; if (inst) inst.themeChanged(); },
+    /** "light" (the default), "dark", or "auto" (follow the system). */
+    setTheme(t) { if (t === "dark" || t === "auto") root.dataset.theme = t; else delete root.dataset.theme; if (inst) inst.themeChanged(); },
     /** Show other data (a session still running), keeping the tab, the agent and what is open. */
     setData(data) { if (dead) return; if (inst) inst.dispose(); inst = create(root, data || {}, options, state, ac.signal); },
     /** Remove the viewer and every listener it added. */
@@ -164,27 +168,33 @@ function create(root, D, O, S, mountSignal) {
 
   // ── skeleton ─────────────────────────────────────────────────────────
   const $ = {};
+  const uid = "tt" + Math.random().toString(36).slice(2, 8);   // SVG markers are referenced by id
   const title = O.title || META.title || META.session || "trace";
   const TABS = [["agents", "Agents"], ["prov", "Provenance"], ["timeline", "Timeline"], ["files", "Files"]];
-  $.tabs = h("div", { class: "tt-tabs", role: "tablist", "aria-label": "View" }, TABS.map(([k, t], i) =>
+  $.tabs = h("nav", { class: "tt-tabs", role: "tablist", "aria-label": "View" }, TABS.map(([k, t], i) =>
     h("button", { type: "button", role: "tab", "data-tab": k, title: `${t} (${i + 1})`, text: t, onclick: () => setTab(k) })));
   $.stats = h("span", { class: "tt-stats" });
-  $.theme = O.themeToggle ? h("button", { type: "button", class: "tt-icon", title: "Light or dark", "aria-label": "Light or dark theme", text: "\u25d0", onclick: toggleTheme }) : null;
+  $.notesBtn = h("button", { type: "button", class: "tt-ghost tt-warnbtn", "aria-haspopup": "dialog", "aria-expanded": "false", hidden: true });
+  $.runBtn = h("button", { type: "button", class: "tt-ghost", "aria-haspopup": "dialog", "aria-expanded": "false", title: "The run: harness, models, toolkits, span, files, failures", text: "Run" });
+  $.theme = O.themeToggle ? h("button", { type: "button", class: "tt-ghost", title: "Light or dark theme", "aria-label": "Light or dark theme", text: "◐", onclick: toggleTheme }) : null;
   $.top = h("header", { class: "tt-top" },
-    O.brand === false ? null : h("span", { class: "tt-brand" }, h("span", { class: "tt-dot st-ok", "aria-hidden": "true" }), "tooltrace"),
-    O.brand === false ? null : h("span", { class: "tt-title", title, text: title }),
-    $.tabs, h("span", { class: "tt-grow" }), $.stats, $.theme);
+    h("div", { class: "tt-bar-left" },
+      O.brand === false ? null : [h("span", { class: "tt-mark", "aria-hidden": "true" }), h("span", { class: "tt-wordmark" }, "tool", h("span", { class: "tt-wm-accent", text: "trace" })),
+        h("span", { class: "tt-slash", "aria-hidden": "true", text: "/" }), h("span", { class: "tt-title", title, text: title })],
+      $.tabs),
+    h("div", { class: "tt-bar-right" }, $.stats, $.notesBtn, $.runBtn, $.theme));
+  $.notes = h("div", { class: "tt-popover", role: "dialog", "aria-label": "Export notes", hidden: true });
+  $.run = h("div", { class: "tt-popover tt-narrow", role: "dialog", "aria-label": "The run", hidden: true });
   $.views = {};
   $.main = h("main", { class: "tt-main" });
   $.tip = h("div", { class: "tt-tip", role: "tooltip", hidden: true });
-  root.replaceChildren($.top, $.main, $.tip);
+  root.replaceChildren($.top, $.main, $.notes, $.run, $.tip);
 
-  function pane(titleText, cls, ...tools) {
-    const titleEl = h("h2", { class: "tt-pane-title", text: titleText });
+  function pane(cls) {
     const body = h("div", { class: "tt-pane-body" });
-    const el = h("section", { class: "tt-pane " + (cls || "") }, titleEl, tools.length ? h("div", { class: "tt-pane-tools" }, tools) : null, body);
-    return { el, body, title: titleEl };
+    return { el: h("section", { class: "tt-pane " + (cls || "") }, body), body };
   }
+  function paneTitle(text) { return h("h2", { class: "tt-pane-title", text }); }
   function seg(items, opts) {
     // items: [[value, label, title?]]; opts.multi: each button toggles; else one is chosen
     const el = h("div", { class: "tt-seg" + (opts.multi ? " tt-multi" : ""), role: opts.multi ? "group" : "radiogroup", "aria-label": opts.label });
@@ -194,8 +204,8 @@ function create(root, D, O, S, mountSignal) {
     el.paint = paint;
     return el;
   }
-  function toggle(text, get, set) {
-    const b = h("button", { type: "button", class: "tt-toggle", role: "switch" }, h("span", { class: "tt-switch", "aria-hidden": "true" }), text);
+  function toggle(text, get, set, swatch) {
+    const b = h("button", { type: "button", class: "tt-toggle", role: "switch" }, h("span", { class: "tt-switch", "aria-hidden": "true" }), swatch ? h("span", { class: "tt-swatch tt-sw-" + swatch, "aria-hidden": "true" }) : null, text);
     const paint = () => { b.classList.toggle("on", !!get()); b.setAttribute("aria-checked", get() ? "true" : "false"); };
     on(b, "click", () => { set(!get()); paint(); });
     paint(); b.paint = paint;
@@ -209,35 +219,212 @@ function create(root, D, O, S, mountSignal) {
     $.tip.style.top = Math.max(4, Math.min(ev.clientY - r.top + 16, r.height - hh - 6)) + "px";
   }
   function hideTip() { $.tip.hidden = true; }
+  function toast(msg) {
+    const t = h("div", { class: "tt-toast", role: "status", text: msg });
+    root.append(t); later(() => t.remove(), 4000);
+  }
+  /** A canvas whose world is dragged to pan and wheeled to zoom (shift: pan), with the arrow keys and + and -. */
+  function panzoom(canvas, world, v, onChange) {
+    const apply = () => { world.style.transform = `translate(${v.x}px,${v.y}px) scale(${v.k})`; if (onChange) onChange(v); };
+    let drag = null;
+    const pz = {
+      v, apply, dragged: false,
+      fit(maxK) {
+        const cw = canvas.clientWidth || 600, ch = canvas.clientHeight || 400;
+        v.k = Math.max(0.25, Math.min(maxK || 1, (cw - 40) / v.w, (ch - 40) / v.h));
+        v.x = Math.max(20, (cw - v.w * v.k) / 2); v.y = Math.max(20, (ch - v.h * v.k) / 2) * (v.h * v.k < ch ? 0.6 : 1);
+        apply();
+      },
+      zoom(f, mx, my) { if (mx == null) { mx = canvas.clientWidth / 2; my = canvas.clientHeight / 2; } const k2 = Math.min(2.5, Math.max(0.2, v.k * f)); v.x = mx - (mx - v.x) * (k2 / v.k); v.y = my - (my - v.y) * (k2 / v.k); v.k = k2; apply(); },
+    };
+    on(canvas, "pointerdown", e => { if (e.button !== 0) return; drag = { x: e.clientX, y: e.clientY, vx: v.x, vy: v.y, moved: false }; });
+    on(global, "pointermove", e => { if (!drag) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (!drag.moved && Math.abs(dx) + Math.abs(dy) < 4) return; drag.moved = true; canvas.classList.add("tt-drag"); v.x = drag.vx + dx; v.y = drag.vy + dy; apply(); });
+    on(global, "pointerup", () => { if (drag && drag.moved) { pz.dragged = true; later(() => { pz.dragged = false; }, 0); } drag = null; canvas.classList.remove("tt-drag"); });
+    on(canvas, "wheel", e => {
+      e.preventDefault();
+      const r = canvas.getBoundingClientRect();
+      if (e.shiftKey) { v.x -= e.deltaY; v.y -= e.deltaX; apply(); return; }
+      pz.zoom(Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0016)), e.clientX - r.left, e.clientY - r.top);
+    }, { passive: false });
+    on(canvas, "keydown", e => {
+      if (e.target !== canvas) return;
+      const d = { ArrowLeft: [40, 0], ArrowRight: [-40, 0], ArrowUp: [0, 40], ArrowDown: [0, -40] }[e.key];
+      if (d) { e.preventDefault(); v.x += d[0]; v.y += d[1]; apply(); }
+      else if (e.key === "+" || e.key === "=") pz.zoom(1.2); else if (e.key === "-") pz.zoom(1 / 1.2); else if (e.key === "0") pz.fit(1);
+    });
+    return pz;
+  }
 
-  // ── header ───────────────────────────────────────────────────────────
+  // ── header: the run's facts and the exporter's notes in popovers ─────
   const C = META.counts || {};
   const nAgents = agents.filter(a => !a.external).length;
   const nCalls = C.calls ?? acts.filter(n => n.kind === "call").length;
   const nFailed = C.failed_calls ?? acts.filter(n => n.kind === "call" && isFail(n)).length;
   const nCmds = C.commands ?? acts.filter(n => n.kind === "command").length;
-  $.stats.textContent = [plural(nAgents, "agent"), plural(nCalls, "call") + (nFailed ? ` (${num(nFailed)} failed)` : ""), plural(nCmds, "command"), fmtDur(T1 - T0)].join(" \u00b7 ");
+  $.stats.textContent = [plural(nAgents, "agent"), plural(nCalls, "call") + (nFailed ? ` (${num(nFailed)} failed)` : ""), plural(nCmds, "command"), fmtDur(T1 - T0)].join(" · ");
+  (function header() {
+    const harness = [...new Set(agents.map(a => a.harness).filter(Boolean))].join(", ") || "—";
+    const models = [...new Set(agents.map(a => a.model).filter(Boolean))].map(shortModel).join(", ") || "—";
+    const kitMap = new Map(); for (const n of acts) if (n.kind === "call" && n.toolkit) { const v = kitMap.get(n.toolkit) || new Set(); if (n.version) v.add(n.version); kitMap.set(n.toolkit, v); }
+    const kitStr = [...kitMap].map(([k, v]) => v.size ? `${k}@${[...v].join(", ")}` : `${k} (version not recorded)`).join("; ") || "—";
+    const facts = [
+      ["State", META.live ? "Running when this was read" : META.complete === false ? "Incomplete (see the notes)" : "Complete"],
+      ["Harness", harness], ["Models", models], ["Toolkits", kitStr],
+      ["Span", NODES.length ? `${fmtAbs(T0).slice(0, 16)} UTC · ${fmtDur(T1 - T0)}` : "—"],
+      ["Agents", num(nAgents)],
+      ["Tool calls", num(nCalls) + (nFailed ? ` · ${num(nFailed)} failed` : "") + (C.pending_calls ? ` · ${num(C.pending_calls)} without a result` : "")],
+      ["Commands", num(nCmds)],
+      ["Files", `${num(C.files ?? FROWS.length)}${C.unknown_origin ? ` · ${num(C.unknown_origin)} of unknown origin` : ""}${C.before_trace ? ` · ${num(C.before_trace)} older than the run` : ""}`],
+      ["Record", [META.exporter, META.exported_at ? fmtAbs(tparse(META.exported_at)) : null].filter(Boolean).join(" · ") || "—"],
+    ];
+    $.stats.title = facts.map(([k, v]) => `${k}: ${v}`).join("\n");
+    const failures = acts.filter(isFail);
+    const failList = h("ul", { class: "tt-fails" });
+    const fill = all => failList.replaceChildren(...failures.slice(0, all ? failures.length : 6).map(n => { const what = n.kind === "call" ? n.tool : oneLine(cmdText(n.command)), why = oneLine(n.error || (n.output && n.output.head) || "failed"); return h("li", null,
+      h("button", { type: "button", class: "tt-link", title: what, text: clip(what, 200), onclick: () => { closePops(); go(n.id); } }),
+      h("span", { class: "tt-muted", text: label(n.agent) }), h("span", { class: "tt-bad", title: clip(why, 600), text: clip(why, 240) })); }),
+      failures.length > 6 ? h("li", { class: "tt-all" }, h("button", { type: "button", class: "tt-more-link", text: all ? "Show fewer" : `Show all ${num(failures.length)}`, onclick: e => { e.stopPropagation(); fill(!all); } })) : "");
+    fill(false);
+    $.run.replaceChildren(h("dl", { class: "tt-facts" }, facts.flatMap(([k, v]) => [h("dt", { text: k }), h("dd", { text: v })])),
+      h("h3", { class: "tt-pop-h", text: `Failures (${num(failures.length)})` }), failures.length ? failList : h("div", { class: "tt-muted", text: "No call or command failed." }));
+    const w = META.warnings || [];
+    if (w.length || META.complete === false) {
+      $.notesBtn.hidden = false;
+      $.notesBtn.textContent = (META.live ? "Running · " : META.complete === false ? "Incomplete · " : "") + plural(w.length, "note");
+      $.notes.replaceChildren(h("h3", { class: "tt-pop-h", text: "Export notes" }), w.length ? h("ul", { class: "tt-notes" }, w.map(x => h("li", { text: x }))) : h("div", { class: "tt-muted", text: "None." }));
+    }
+    for (const [btn, box] of [[$.runBtn, $.run], [$.notesBtn, $.notes]]) on(btn, "click", () => { const show = box.hidden; closePops(); box.hidden = !show; btn.setAttribute("aria-expanded", show ? "true" : "false"); });
+    on(document, "click", e => { if (!e.target.closest || !e.target.closest(".tt-popover, .tt-ghost")) closePops(); });
+  })();
+  function closePops() { for (const [btn, box] of [[$.runBtn, $.run], [$.notesBtn, $.notes]]) { box.hidden = true; btn.setAttribute("aria-expanded", "false"); } }
 
   function toggleTheme() {
-    const dark = getComputedStyle(root).colorScheme !== "light";
-    root.dataset.theme = dark ? "light" : "dark";
-    try { localStorage.setItem("tooltrace-theme", root.dataset.theme); } catch (_) { /* no storage from file:// in some browsers */ }
+    const dark = getComputedStyle(root).colorScheme === "dark";
+    if (dark) delete root.dataset.theme; else root.dataset.theme = "dark";
+    try { localStorage.setItem("tooltrace-theme", dark ? "light" : "dark"); } catch (_) { /* no storage from file:// in some browsers */ }
     themeChanged();
   }
   function themeChanged() { if (S.tab === "timeline") renderTimeline(); }
 
-  // ── agents: the tree ─────────────────────────────────────────────────
+  // ── agents: the graph ────────────────────────────────────────────────
+  // Cards in spawn order, indented by depth; elbows for who spawned whom;
+  // arcs on the right for who wrote to whom. The shapes are hylo's graph
+  // nodes: a rounded card, a state dot before the name, thin rounded edges.
   const A = { kinds: new Set(["call", "shell", "harness", "message"]), q: "", tool: "", failed: false, items: [], rendered: 0, io: null, sentinel: null, from: T0 };
-  const agentsPane = pane("Agents", "tt-agents-pane");
+  const AW = 284, AH = 76, INDENT = 40, VGAP = 20;
+  const G = { pos: new Map(), view: { x: 20, y: 20, k: 1, w: 100, h: 100 }, tree: true, msg: true, pz: null };
+  $.gCards = h("div", { class: "tt-acards" });
+  $.gEdges = s("svg", { class: "tt-aedges", "aria-hidden": "true" });
+  $.gWorld = h("div", { class: "tt-world" }, $.gEdges, $.gCards);
+  $.gCanvas = h("div", { class: "tt-canvas tt-graph-canvas", tabindex: "0", "aria-label": "Agent graph: drag to pan, scroll to zoom" }, $.gWorld);
+  $.zPct = h("span", { class: "tt-zpct", text: "100%" });
   $.tree = h("div", { class: "tt-tree", role: "tree", "aria-label": "Agents" });
-  agentsPane.body.append($.tree);
-  const workPane = pane("Run", "tt-work-pane");
-  $.views.agents = h("div", { class: "tt-view tt-v-agents", "data-view": "agents" }, agentsPane.el, workPane.el);
+  const graphPane = pane("tt-graph-pane");
+  graphPane.body.append(h("div", { class: "tt-bar" }, paneTitle("Agents"),
+    toggle("Hierarchy", () => G.tree, v => { G.tree = v; renderGraph(); }, "tree"), toggle("Messages", () => G.msg, v => { G.msg = v; renderGraph(); }, "msg"),
+    h("span", { class: "tt-grow" }),
+    h("div", { class: "tt-seg tt-zoom" }, h("button", { type: "button", "aria-label": "Zoom out", title: "Zoom out", text: "−", onclick: () => G.pz.zoom(1 / 1.2) }), $.zPct, h("button", { type: "button", "aria-label": "Zoom in", title: "Zoom in", text: "+", onclick: () => G.pz.zoom(1.2) }), h("button", { type: "button", text: "Fit", onclick: () => G.pz.fit(1.1) }))),
+    $.gCanvas, $.tree);
+  const workPane = pane("tt-seq-pane");
+  $.views.agents = h("div", { class: "tt-view tt-v-agents tt-solo", "data-view": "agents" }, graphPane.el, workPane.el);
+  G.pz = panzoom($.gCanvas, $.gWorld, G.view, v => { $.zPct.textContent = Math.round(v.k * 100) + "%"; });
 
+  function rounded(pts, r) {
+    // a polyline with its corners rounded, as hylo routes its edges
+    let d = `M${pts[0][0]},${pts[0][1]}`;
+    for (let i = 1; i < pts.length - 1; i++) {
+      const [x0, y0] = pts[i - 1], [x1, y1] = pts[i], [x2, y2] = pts[i + 1];
+      const a = Math.min(r, Math.hypot(x1 - x0, y1 - y0) / 2), b = Math.min(r, Math.hypot(x2 - x1, y2 - y1) / 2);
+      const ux = Math.sign(x1 - x0), uy = Math.sign(y1 - y0), vx = Math.sign(x2 - x1), vy = Math.sign(y2 - y1);
+      d += ` L${x1 - ux * a},${y1 - uy * a} Q${x1},${y1} ${x1 + vx * b},${y1 + vy * b}`;
+    }
+    const e = pts[pts.length - 1];
+    return d + ` L${e[0]},${e[1]}`;
+  }
+  function agentCard(a, p) {
+    const st = stats.get(a.id) || {}, [stateText, stateCls] = agentState(a);
+    const sub = a.external ? "the request" : [shortModel(a.model), a.engine].filter(Boolean).join(" · ") || a.id;
+    return h("button", { type: "button", class: "tt-acard tt-" + stateCls + (S.agent === a.id ? " sel" : ""), "data-id": a.id, "aria-pressed": S.agent === a.id ? "true" : "false",
+      style: { left: p.x + "px", top: p.y + "px", width: AW + "px", height: AH + "px" }, title: `${a.label || a.id} (${a.id})` },
+      h("span", { class: "tt-a-top" }, h("span", { class: "tt-dot st-" + stateCls, "aria-hidden": "true" }), h("span", { class: "tt-a-name", text: a.label || a.id }), h("span", { class: "tt-a-state", text: stateText })),
+      h("span", { class: "tt-a-sub", text: sub }),
+      a.external ? h("span", { class: "tt-a-stats" }, h("span", { text: plural(st.outN, "message") }))
+        : h("span", { class: "tt-a-stats" },
+          h("span", null, h("i", { class: "tt-sq tt-sq-call", "aria-hidden": "true" }), `${num(st.calls)} calls`),
+          h("span", null, h("i", { class: "tt-sq tt-sq-shell", "aria-hidden": "true" }), `${num(st.cmds)} shell`),
+          st.failed ? h("span", { class: "tt-bad", text: `${num(st.failed)} failed` }) : null,
+          a._t0 != null && a._t1 > a._t0 ? h("span", { class: "tt-a-dur", text: fmtShort(a._t1 - a._t0) }) : null),
+      st.inN + st.outN ? h("span", { class: "tt-a-badge", title: `${st.inN} received, ${st.outN} sent`, text: `↓${st.inN} ↑${st.outN}` }) : null);
+  }
+  function renderGraph() {
+    G.pos.clear();
+    let y = 0;
+    for (const a of order) { const d = depth.get(a.id); G.pos.set(a.id, { x: d * INDENT + (d ? 20 : 0), y }); y += AH + VGAP + (a.external ? 10 : 0); }
+    let right = 0; for (const p of G.pos.values()) right = Math.max(right, p.x + AW);
+    const svg = $.gEdges;
+    svg.textContent = "";
+    svg.append(s("defs", null, s("marker", { id: uid + "-arr", viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 6.5, markerHeight: 6.5, orient: "auto-start-reverse" }, s("path", { class: "tt-arrow", d: "M0,1 L10,5 L0,9 z" }))));
+    if (G.tree) {
+      for (const a of order) {
+        const p = a.parent && G.pos.get(a.parent), q = G.pos.get(a.id);
+        if (!p || !q) continue;
+        const x = p.x + 18;
+        svg.append(s("path", { class: "tt-e-tree", d: rounded([[x, p.y + AH], [x, q.y + AH / 2], [q.x, q.y + AH / 2]], 10) }));
+      }
+      const user = order.find(a => a.id === "@user"), top = order.find(a => !a.external && !(a.parent && G.pos.has(a.parent)));
+      if (user && top) { const p = G.pos.get(user.id), q = G.pos.get(top.id); svg.append(s("path", { class: "tt-e-tree tt-e-user", d: `M${p.x + 18},${p.y + AH} L${q.x + 18},${q.y}` })); }
+    }
+    let lanes = 0;
+    if (G.msg) {
+      // one arc per pair of agents, on the right, with the count and an arrowhead for each direction used
+      const pairs = new Map();
+      for (const m of msgs) {
+        if (m.event === "spawn" || !G.pos.has(m.from) || !G.pos.has(m.to) || m.from === m.to) continue;
+        const [a, b] = G.pos.get(m.from).y <= G.pos.get(m.to).y ? [m.from, m.to] : [m.to, m.from];
+        const v = pairs.get(a + "|" + b) || { a, b, down: 0, up: 0 }; m.from === a ? v.down++ : v.up++; pairs.set(a + "|" + b, v);
+      }
+      const list = [...pairs.values()].sort((u, w) => (G.pos.get(u.b).y - G.pos.get(u.a).y) - (G.pos.get(w.b).y - G.pos.get(w.a).y));
+      lanes = list.length;
+      list.forEach((pr, lane) => {
+        const p = G.pos.get(pr.a), q = G.pos.get(pr.b), n = pr.down + pr.up;
+        const y1 = p.y + AH / 2 + 7, y2 = q.y + AH / 2 - 7, bx = right + 22 + lane * 18;
+        const path = s("path", { class: "tt-e-msg", "stroke-width": Math.min(2.4, 1 + Math.log2(n) * 0.35), d: rounded([[p.x + AW, y1], [bx, y1], [bx, y2], [q.x + AW, y2]], 10),
+          "marker-end": pr.down ? `url(#${uid}-arr)` : null, "marker-start": pr.up ? `url(#${uid}-arr)` : null });
+        path.append(s("title", { text: `${label(pr.a)} → ${label(pr.b)}: ${pr.down}; ${label(pr.b)} → ${label(pr.a)}: ${pr.up}` }));
+        const text = String(n), w = text.length * 6.4 + 12, ly = (y1 + y2) / 2;
+        svg.append(path, s("g", { class: "tt-e-badge", transform: `translate(${bx - w / 2},${ly - 8})` }, s("rect", { width: w, height: 16, rx: 8 }), s("text", { x: w / 2, y: 11.5, "text-anchor": "middle", text })));
+      });
+    }
+    const dims = { w: right + (lanes ? 30 + lanes * 18 : 0), h: Math.max(AH, y - VGAP) };
+    svg.setAttribute("width", dims.w); svg.setAttribute("height", dims.h);
+    $.gCards.replaceChildren(...order.map(a => agentCard(a, G.pos.get(a.id))));
+    if (!order.length) $.gCards.append(h("div", { class: "tt-empty tt-graph-empty", text: "No agents in this trace." }));
+    G.view.w = dims.w; G.view.h = dims.h;
+  }
+  on($.gCards, "click", e => { if (G.pz.dragged) return; const c = e.target.closest(".tt-acard"); if (c) openAgent(c.dataset.id); });
+  let refitT = 0;
+  function refitGraph() { clearTimeout(refitT); requestAnimationFrame(() => G.pz.fit(1)); refitT = later(() => G.pz.fit(1), 240); }
+  function markSelected() {
+    for (const c of $.gCards.querySelectorAll(".tt-acard")) { const sel = c.dataset.id === S.agent; c.classList.toggle("sel", sel); c.setAttribute("aria-pressed", sel ? "true" : "false"); }
+    for (const c of $.tree.querySelectorAll(".tt-node")) {
+      const sel = c.dataset.id === S.agent; c.classList.toggle("sel", sel); c.setAttribute("aria-selected", sel ? "true" : "false");
+      if (sel && $.tree.clientHeight) { const r = c.getBoundingClientRect(), t = $.tree.getBoundingClientRect(); if (r.top < t.top) $.tree.scrollTop -= t.top - r.top + 4; else if (r.bottom > t.bottom) $.tree.scrollTop += r.bottom - t.bottom + 4; }
+    }
+  }
+  function closeAgent(silent) {
+    S.agent = null; $.seq = null; $.q = null;
+    if (A.io) { A.io.disconnect(); A.io = null; }
+    $.views.agents.classList.add("tt-solo");
+    workPane.body.textContent = "";
+    markSelected(); refitGraph();
+    if (!silent) notify(null);
+  }
+
+  // the same agents as a list, which a narrow container shows in place of the graph
   function agentNode(a) {
     const st = stats.get(a.id) || {}, [stateText, stateCls] = agentState(a);
     const sub = a.external ? plural(st.outN, "message")
-      : [plural(st.calls, "call"), `${num(st.cmds)} shell`, shortModel(a.model) || a.engine || a.id].join(" \u00b7 ");
+      : [plural(st.calls, "call"), `${num(st.cmds)} shell`, shortModel(a.model) || a.engine || a.id].join(" · ");
     return h("button", { type: "button", class: "tt-node" + (S.agent === a.id ? " sel" : ""), role: "treeitem", "data-id": a.id, "aria-selected": S.agent === a.id ? "true" : "false", title: a.id, onclick: () => openAgent(a.id) },
       h("span", { class: "tt-node-l1" }, h("span", { class: "tt-dot st-" + stateCls, "aria-hidden": "true" }), h("span", { class: "tt-node-name", text: a.label || a.id }),
         st.failed ? h("span", { class: "tt-bad", text: `${num(st.failed)} failed` }) : null,
@@ -261,44 +448,6 @@ function create(root, D, O, S, mountSignal) {
     const next = list[i + (e.key === "ArrowDown" ? 1 : -1)];
     if (next) { e.preventDefault(); next.focus(); }
   });
-
-  // ── agents: the run, when no agent is chosen ─────────────────────────
-  function renderOverview(notice) {
-    S.agent = null; $.seq = null; $.q = null;
-    if (A.io) { A.io.disconnect(); A.io = null; }
-    for (const c of $.tree.querySelectorAll(".tt-node")) { c.classList.remove("sel"); c.setAttribute("aria-selected", "false"); }
-    workPane.title.textContent = "Run";
-    const harness = [...new Set(agents.map(a => a.harness).filter(Boolean))].join(", ") || "—";
-    const models = [...new Set(agents.map(a => a.model).filter(Boolean))].map(shortModel).join(", ") || "—";
-    const kitMap = new Map(); for (const n of acts) if (n.kind === "call" && n.toolkit) { const v = kitMap.get(n.toolkit) || new Set(); if (n.version) v.add(n.version); kitMap.set(n.toolkit, v); }
-    const kitStr = [...kitMap].map(([k, v]) => v.size ? `${k}@${[...v].join(", ")}` : `${k} (version not recorded)`).join("; ") || "—";
-    const facts = [
-      ["Run", title], ["State", META.live ? "Running when this was read" : META.complete === false ? "Incomplete (see the notes)" : "Complete"],
-      ["Harness", harness], ["Models", models], ["Toolkits", kitStr],
-      ["Span", NODES.length ? `${fmtAbs(T0)} \u00b7 ${fmtDur(T1 - T0)}` : "—"],
-      ["Agents", num(nAgents)],
-      ["Tool calls", num(nCalls) + (nFailed ? ` \u00b7 ${num(nFailed)} failed` : "") + (C.pending_calls ? ` \u00b7 ${num(C.pending_calls)} without a result` : "")],
-      ["Commands", num(nCmds)],
-      ["Files", `${num(C.files ?? FROWS.length)}${C.unknown_origin ? ` \u00b7 ${num(C.unknown_origin)} of unknown origin` : ""}${C.before_trace ? ` \u00b7 ${num(C.before_trace)} older than the run` : ""}`],
-      ["Record", [META.exporter, META.exported_at ? fmtAbs(tparse(META.exported_at)) : null].filter(Boolean).join(" \u00b7 ") || "—"],
-    ];
-    const warnings = META.warnings || [];
-    const failures = acts.filter(isFail);
-    const failList = h("ul", { class: "tt-fails" });
-    const fill = all => failList.replaceChildren(...failures.slice(0, all ? failures.length : 8).map(n => { const what = n.kind === "call" ? n.tool : oneLine(cmdText(n.command)), why = oneLine(n.error || (n.output && n.output.head) || "failed"); return h("li", null,
-      h("button", { type: "button", class: "tt-link", title: what, text: clip(what, 200), onclick: () => go(n.id) }),
-      h("span", { class: "tt-dim", text: label(n.agent) }), h("span", { class: "tt-dim tt-num", text: off(n._t0) }), h("span", { class: "tt-bad", title: clip(why, 600), text: clip(why, 240) })); }),
-      failures.length > 8 ? h("li", { class: "tt-all" }, h("button", { type: "button", class: "tt-more-link", text: all ? "Show fewer" : `Show all ${num(failures.length)}`, onclick: () => fill(!all) })) : "");
-    fill(false);
-    workPane.body.replaceChildren(h("div", { class: "tt-scroll tt-overview", tabindex: "0" },
-      notice ? h("div", { class: "tt-notice", role: "status", text: notice }) : null,
-      h("dl", { class: "tt-kv" }, facts.flatMap(([k, v]) => [h("dt", { text: k }), h("dd", { text: v })])),
-      h("h3", { class: "tt-sec-h", text: `Notes (${warnings.length})` }),
-      warnings.length ? h("ul", { class: "tt-notes" }, warnings.map(w => h("li", { text: w }))) : h("div", { class: "tt-dim", text: "None. The exporter had nothing to report." }),
-      h("h3", { class: "tt-sec-h", text: `Failures (${num(failures.length)})` }),
-      failures.length ? failList : h("div", { class: "tt-dim", text: "No call or command failed." }),
-      order.length ? h("div", { class: "tt-hint", text: "Choose an agent to read its work in order." }) : null));
-  }
 
   // ── agents: one agent's work in order ────────────────────────────────
   function agentItems(aid) {
@@ -343,19 +492,18 @@ function create(root, D, O, S, mountSignal) {
     if (!a || a.kind !== "agent") return false;
     if (S.tab !== "agents") setTab("agents", true);
     if (S.agent !== aid || opts.reset) { A.q = ""; A.tool = ""; A.failed = false; if (opts.reset) A.kinds = new Set(["call", "shell", "harness", "message"]); }
+    const was = $.views.agents.classList.contains("tt-solo");
     S.agent = aid;
-    for (const c of $.tree.querySelectorAll(".tt-node")) {
-      const sel = c.dataset.id === aid; c.classList.toggle("sel", sel); c.setAttribute("aria-selected", sel ? "true" : "false");
-      if (sel) { const r = c.getBoundingClientRect(), t = $.tree.getBoundingClientRect(); if (r.top < t.top) $.tree.scrollTop -= t.top - r.top + 4; else if (r.bottom > t.bottom) $.tree.scrollTop += r.bottom - t.bottom + 4; }
-    }
+    $.views.agents.classList.remove("tt-solo");
+    markSelected();
     renderAgentHead(a);
     renderSeq(opts.target);
+    if (was) refitGraph();
     if (!opts.silent) notify(aid);
     return true;
   }
   function renderAgentHead(a) {
-    const st = stats.get(a.id) || {}, [stateText, stateCls] = agentState(a);
-    workPane.title.textContent = a.label || a.id;
+    const st = stats.get(a.id) || {}, [stateText] = agentState(a);
     const partners = new Map();
     for (const m of msgs) { if (m.event === "spawn") continue; const o = m.from === a.id ? m.to : m.to === a.id ? m.from : null; if (o && o !== a.id) partners.set(o, (partners.get(o) || 0) + 1); }
     const cnt = new Map();
@@ -381,21 +529,21 @@ function create(root, D, O, S, mountSignal) {
     $.seq = h("div", { class: "tt-seq" });
     $.seqScroll = h("div", { class: "tt-scroll tt-seq-scroll", tabindex: "0", "aria-label": "Work in order" }, $.seq);
     workPane.body.replaceChildren(
-      h("div", { class: "tt-head" },
-        h("div", { class: "tt-head-l1" }, h("span", { class: "tt-state" }, h("span", { class: "tt-dot st-" + stateCls, "aria-hidden": "true" }), stateText),
-          h("span", { class: "tt-dim", text: [shortModel(a.model), a.engine, a.harness].filter(Boolean).join(" \u00b7 ") }),
-          a.parent && byId.has(a.parent) ? h("span", { class: "tt-dim" }, "spawned by ", h("button", { type: "button", class: "tt-link", text: label(a.parent), onclick: () => openAgent(a.parent) })) : null,
-          h("span", { class: "tt-grow" }), h("span", { class: "tt-faint tt-agent-id", text: a.id }),
-          h("button", { type: "button", class: "tt-btn", text: "Run", title: "Back to the run's summary", onclick: () => { renderOverview(); notify(null); } })),
-        a.external ? null : h("div", { class: "tt-head-l2" },
-          h("span", null, h("b", { text: num(st.calls) }), " tool calls"), h("span", null, h("b", { text: num(st.cmds) }), " shell"),
+      h("div", { class: "tt-seq-head" },
+        h("h2", null, h("span", { class: "tt-seq-name", text: a.label || a.id }), h("span", { class: "tt-tag", text: stateText }),
+          h("button", { type: "button", class: "tt-btn tt-close", text: "Close", title: "Back to the full graph", onclick: () => closeAgent() })),
+        h("div", { class: "tt-sub" }, [shortModel(a.model), a.engine, a.harness].filter(Boolean).join(" · "),
+          a.parent && byId.has(a.parent) ? [" · spawned by ", h("button", { type: "button", class: "tt-link", text: label(a.parent), onclick: () => openAgent(a.parent) })] : null,
+          h("span", { class: "tt-agent-id", text: a.id })),
+        a.external ? null : h("div", { class: "tt-seq-facts" },
+          h("span", null, h("b", { text: num(st.calls) }), " tool calls"), h("span", null, h("b", { text: num(st.cmds) }), " shell commands"),
           h("span", null, h("b", { text: num(st.tools) }), " harness"),
           h("span", { class: st.failed ? "tt-bad" : "" }, h("b", { text: num(st.failed) }), " failed"),
-          h("span", null, h("b", { text: num(st.inN) }), " received \u00b7 ", h("b", { text: num(st.outN) }), " sent"),
-          a._t0 != null ? h("span", { class: "tt-dim", text: `${fmtAbs(a._t0)} \u00b7 ${fmtDur((a._t1 ?? a._t0) - a._t0) || "—"}` }) : null),
+          h("span", null, h("b", { text: num(st.inN) }), " received · ", h("b", { text: num(st.outN) }), " sent"),
+          a._t0 != null ? h("span", null, fmtAbs(a._t0).slice(0, 16), " · ", h("b", { text: fmtDur((a._t1 ?? a._t0) - a._t0) || "—" })) : null),
         partners.size ? h("div", { class: "tt-chips" }, h("span", { class: "tt-chips-h", text: "Messages with" }), [...partners].map(([o, c]) =>
-          h("button", { type: "button", class: "tt-chip tt-chip-link", title: `${c} message${c === 1 ? "" : "s"} with ${label(o)}`, onclick: () => { if (byId.has(o) && o !== "@system") openAgent(o); } }, label(o), h("span", { class: "tt-dim", text: " " + c })))) : null),
-      h("div", { class: "tt-bar" }, $.q, kinds, $.toolSel, failed, h("span", { class: "tt-grow" }), $.count, $.expand),
+          h("button", { type: "button", class: "tt-chip tt-chip-link", title: `${c} message${c === 1 ? "" : "s"} with ${label(o)}`, onclick: () => { if (byId.has(o) && o !== "@system") openAgent(o); } }, label(o), h("span", { class: "tt-muted", text: " " + c })))) : null),
+      h("div", { class: "tt-bar tt-seq-bar" }, $.q, kinds, $.toolSel, failed, h("span", { class: "tt-grow" }), $.count, $.expand),
       $.seqScroll);
   }
   function renderSeq(target) {
@@ -461,7 +609,7 @@ function create(root, D, O, S, mountSignal) {
         h("span", { title: fmtAbs(n._t0), text: `${off(n._t0, from)} \u00b7 ${fmtClock(n._t0)}` }),
         n.ts_end && n._t1 > n._t0 ? h("span", { title: "From when it was asked to when it returned", text: fmtDur(n._t1 - n._t0) }) : null,
         n.background ? h("span", { class: "tt-tag", text: "background" }) : null,
-        opts.agent ? h("span", { class: "tt-dim", text: label(n.agent) }) : null,
+        opts.agent ? h("span", { class: "tt-muted", text: label(n.agent) }) : null,
         h("span", { class: "tt-grow" }),
         h("button", { type: "button", class: "tt-id", title: "Copy a link to this", text: n.id, onclick: () => copyLink(n.id) })),
       body);
@@ -474,19 +622,24 @@ function create(root, D, O, S, mountSignal) {
   function row(k, v, cls) { return h("div", { class: "tt-row" }, h("span", { class: "tt-k", text: k }), h("span", { class: "tt-v " + (cls || ""), text: v })); }
   function boxClosed(n) {
     const out = [];
+    const outs = fileEdges(n).filter(e => e.kind === "generated");
+    const other = (rowsByGen.get(n.id) || []).filter(r => !r.node).length;
+    const written = () => outs.slice(0, 3).map(e => { const f = byId.get(e.to); return `${base((f.paths || [])[0])} (${f.sha256 ? f.sha256.slice(0, 6) : "no hash"}, ${fmtBytes(f.bytes)})`; }).join(";  ")
+      + (outs.length > 3 || other ? `${outs.length ? ";  " : ""}+${num(Math.max(0, outs.length - 3) + other)} more` : "") + (outs.some(e => e.inferred) || (!outs.length && other) ? "  (inferred)" : "");
     if (n.kind === "call") {
       const pairs = argPairs(n.args);
-      if (pairs.length) out.push(row("Arguments", pairs.map(([k, v]) => `${k} = ${clip(oneLine(valStr(v)), 60)}`).join(";  ")));
-      if (isFail(n)) out.push(row("Error", oneLine(n.error || (n.result && n.result.head) || "failed"), "tt-bad"));
+      if (pairs.length) out.push(row("Args", pairs.map(([k, v]) => `${k} = ${clip(oneLine(valStr(v)), 70)}`).join(";  ")));
+      if (n.pending) out.push(row("Result", "no result recorded", "tt-warn"));
+      else if (isFail(n)) out.push(row("Result", "failed: " + oneLine(n.error || (n.result && n.result.head) || ""), "tt-bad"));
       else if (n.result && n.result.head) out.push(row("Result", oneLine(n.result.head)));
+      if (outs.length || other) out.push(row("Output", written()));
       const kc = (childCalls.get(n.id) || []).length;
-      if (kc) out.push(row("Inner calls", String(kc)));
+      if (kc) out.push(row("Jobs", `${kc} inner call${kc === 1 ? "" : "s"}`));
     } else {
-      out.push(h("div", { class: "tt-cmdline" + (isShell(n) ? " tt-shell" : ""), text: isShell(n) ? cmdText(n.command) : n.command }));
+      out.push(h("div", { class: "tt-cmdline", text: isShell(n) ? cmdText(n.command) : n.command }));
       if (isFail(n) && n.output && n.output.head) out.push(row("Output", oneLine(n.output.head), "tt-bad"));
+      if (outs.length || other) out.push(row("Wrote", written()));
     }
-    const chips = fileChips(n, 4);
-    if (chips) out.push(chips);
     return out;
   }
   function sec(titleText, meta, ...content) { return h("section", { class: "tt-sec" }, h("div", { class: "tt-sec-h" }, h("span", { text: titleText }), meta ? h("span", { class: "tt-sec-meta", text: meta }) : null), content); }
@@ -544,30 +697,28 @@ function create(root, D, O, S, mountSignal) {
     if (n.rejected) out.push(h("div", { class: "tt-warn", text: "The harness refused this request before the toolkit ran, so there is no toolkit call." }));
     if (call) {
       if (isFail(n) && n.error) out.push(sec("Error", null, fold(n.error, { cls: "tt-bad" })));
-      out.push(sec("Arguments", null, argPairs(n.args).length ? argsGrid(n.args) : h("div", { class: "tt-dim", text: "None." })));
+      out.push(sec("Arguments", null, argPairs(n.args).length ? argsGrid(n.args) : h("div", { class: "tt-muted", text: "None." })));
       const r = n.result;
       if (r && !n.pending && !(isFail(n) && n.error && (r.head || "").trim() === String(n.error).trim()))
         out.push(sec("Result", headNote(r), fold(pretty(r.head)), hashLine(r.sha256)));
     } else {
-      if (n.description) out.push(h("div", { class: "tt-dim", text: n.description }));
+      if (n.description) out.push(h("div", { class: "tt-muted", text: n.description }));
       out.push(sec(isShell(n) ? "Command" : "Request", null, fold(n.command || "", { cls: isShell(n) ? "tt-shell" : "", lines: 30, chars: 6000 })));
       if (n.script) {
         const r = rowByPath.get(n.script.path);
-        const wrap = h("div", { class: "tt-chips" }, fileChip({ path: n.script.path, paths: [n.script.path], sha: n.script.sha256, bytes: n.script.bytes, node: r && r.node, row: r, origin: r && r.origin }, "run"),
-          n.script.changed_since ? h("span", { class: "tt-tag tt-warn-tag", title: "Its hash was taken at export; the script changed after this command ran", text: "changed since" }) : null);
+        const wrap = h("div", { class: "tt-files" }, fileChip({ path: n.script.path, paths: [n.script.path], sha: n.script.sha256, bytes: n.script.bytes, node: r && r.node, row: r, origin: r && r.origin }, "run"));
         wireChips(wrap);
-        out.push(sec("Script", null, h("div", { class: "tt-chipwrap" }, wrap)));
+        out.push(sec("Script", n.script.changed_since ? "changed since: its hash was taken at export" : null, wrap));
       }
       if (n.output) out.push(sec("Output", headNote(n.output), fold(n.output.head || ""), hashLine(n.output.sha256)));
     }
-    const fs = filesSection(n);
-    if (fs) out.push(fs);
+    out.push(...filesSection(n));
     const links = linksSection(n);
     if (links) out.push(links);
     const kc = childCalls.get(n.id) || [];
     if (kc.length) out.push(sec(`Inner calls (${kc.length})`, null, h("div", { class: "tt-inner" }, kc.map(c => box(c)))));
-    if (n.parent && byId.has(n.parent)) out.push(h("div", { class: "tt-dim" }, "Launched by ", h("button", { type: "button", class: "tt-link", text: `${byId.get(n.parent).tool} ${n.parent}`, onclick: () => go(n.parent) })));
-    if (n.writes_unmatched) out.push(sec("Wrote, since rewritten", null, h("div", { class: "tt-dim", text: n.writes_unmatched.join(", ") })));
+    if (n.parent && byId.has(n.parent)) out.push(h("div", { class: "tt-muted" }, "Launched by ", h("button", { type: "button", class: "tt-link", text: `${byId.get(n.parent).tool} ${n.parent}`, onclick: () => go(n.parent) })));
+    if (n.writes_unmatched) out.push(sec("Wrote, since rewritten", null, h("div", { class: "tt-muted", text: n.writes_unmatched.join(", ") })));
     out.push(h("div", { class: "tt-actions" },
       h("button", { type: "button", class: "tt-btn", text: "Trace provenance", onclick: () => openProv(n.id) }),
       h("button", { type: "button", class: "tt-btn", text: "Copy link", onclick: () => copyLink(n.id) }),
@@ -578,23 +729,24 @@ function create(root, D, O, S, mountSignal) {
   // files of a call or command: chips that open to the whole entry
   function fileInfo(e) { const f = byId.get(e.to); const rows = rowsByNode.get(f.id) || []; return { path: (f.paths || [])[0] || f.id, paths: f.paths || [], sha: f.sha256, bytes: f.bytes, mtime: f.mtime, node: f.id, origin: f.origin, present: f.present, row: rows.find(r => r.present) || rows[0], inferred: !!e.inferred, basis: e.basis }; }
   function fileChip(info, io) {
-    const b = h("button", { type: "button", class: "tt-chip tt-file tt-" + io + (info.inferred ? " tt-inferred" : ""), "aria-expanded": "false",
-      title: `${info.path}${info.inferred ? "\ninferred: " + (info.basis || "") : ""}` },
-      h("span", { class: "tt-io", text: io }), h("span", { class: "tt-fname", text: base(info.path) }),
-      h("span", { class: "tt-fhash", text: info.sha ? info.sha.slice(0, 8) : "no hash" }));
+    const p = info.path, cut = p.lastIndexOf("/");
+    const b = h("button", { type: "button", class: "tt-file tt-" + io + (info.inferred ? " tt-inferred" : ""), "aria-expanded": "false",
+      title: `${(info.paths && info.paths.length ? info.paths : [p]).join("\n")}${info.inferred ? "\ninferred: " + (info.basis || "") : ""}` },
+      h("span", { class: "tt-io", text: io }),
+      h("span", { class: "tt-fpath" }, cut >= 0 ? h("span", { class: "tt-fdir", text: p.slice(0, cut + 1) }) : null, h("span", { class: "tt-fbase", text: base(p) })),
+      h("span", { class: "tt-fhash", text: info.sha ? info.sha.slice(0, 8) : "no hash" }),
+      h("span", { class: "tt-fsize" }, fmtBytes(info.bytes), info.inferred ? h("span", { class: "tt-tag tt-inferred", text: "inferred" }) : null));
     b._info = info;
     return b;
   }
   function wireChips(wrap) {
-    // one detail card under the chips, for whichever chip was opened last
-    let card = null, openChip = null;
+    // a file's whole entry opens under its row
     on(wrap, "click", ev => {
       const chip = ev.target.closest(".tt-file"); if (!chip || !wrap.contains(chip)) return;
-      if (card) { card.remove(); card = null; }
-      if (openChip) openChip.setAttribute("aria-expanded", "false");
-      if (openChip === chip) { openChip = null; return; }
-      openChip = chip; chip.setAttribute("aria-expanded", "true");
-      card = fileCard(chip._info); wrap.after(card);
+      const open = chip.getAttribute("aria-expanded") === "true";
+      if (open) { if (chip._card) chip._card.remove(); chip._card = null; }
+      else { chip._card = fileCard(chip._info); chip.after(chip._card); }
+      chip.setAttribute("aria-expanded", open ? "false" : "true");
     });
   }
   function fileCard(info) {
@@ -617,32 +769,24 @@ function create(root, D, O, S, mountSignal) {
     const basis = (info && info.basis) || (r && r.basis);
     return t + (basis && origin !== "unknown" ? ` (${basis})` : "") + (r && r.before ? "; it is older than the run" : "");
   }
-  function fileChips(n, limit) {
-    const fe = fileEdges(n); if (!fe.length) return null;
-    const outs = fe.filter(e => e.kind === "generated"), ins = fe.filter(e => e.kind === "used");
-    const list = outs.map(e => fileChip(fileInfo(e), "out")).concat(ins.map(e => fileChip(fileInfo(e), "in")));
-    const wrap = h("div", { class: "tt-chips" }, list.slice(0, limit), list.length > limit ? h("span", { class: "tt-dim", text: `+${list.length - limit} more` }) : null);
-    wireChips(wrap);
-    return h("div", { class: "tt-chipwrap" }, wrap);
-  }
   function filesSection(n) {
     const fe = fileEdges(n);
     const outs = fe.filter(e => e.kind === "generated"), ins = fe.filter(e => e.kind === "used");
     const other = (rowsByGen.get(n.id) || []).filter(r => !r.node);
-    if (!outs.length && !ins.length && !other.length) return null;
+    const res = [];
     const group = (name, edges, io) => {
-      if (!edges.length) return null;
-      const FOLD = 24, chips = edges.map(e => fileChip(fileInfo(e), io));
-      const wrap = h("div", { class: "tt-chips" });
-      const set = all => wrap.replaceChildren(h("span", { class: "tt-chips-h", text: `${name} (${edges.length})` }), ...chips.slice(0, all ? chips.length : FOLD),
-        chips.length > FOLD ? h("button", { type: "button", class: "tt-more-link", text: all ? "Show fewer" : `Show all ${chips.length}`, onclick: () => set(!all) }) : "");
+      if (!edges.length) return;
+      const FOLD = 12, rows = edges.map(e => fileChip(fileInfo(e), io));
+      const wrap = h("div", { class: "tt-files" });
+      const set = all => wrap.replaceChildren(...rows.slice(0, all ? rows.length : FOLD),
+        rows.length > FOLD ? h("button", { type: "button", class: "tt-more-link", text: all ? "Show fewer" : `Show all ${rows.length}`, onclick: () => set(!all) }) : "");
       set(false); wireChips(wrap);
-      return h("div", { class: "tt-chipwrap" }, wrap);
+      res.push(sec(`${name} (${edges.length})`, null, wrap));
     };
-    return sec("Files", outs.some(e => e.inferred) || ins.some(e => e.inferred) ? "dashed: inferred from times and names, not recorded" : null,
-      group("Out", outs, "out"), group("In", ins, "in"),
-      other.length ? h("div", { class: "tt-dim" }, `${num(other.length)} more files written in its window and directories (inferred). `,
-        h("button", { type: "button", class: "tt-link", text: "List them in Files", onclick: () => showFilesOf(n.id) })) : null);
+    group("Files written", outs, "out"); group("Files read", ins, "in");
+    if (other.length) res.push(sec(`Other files written, inferred (${num(other.length)})`, null, h("div", { class: "tt-muted" }, "In its window and the directories it names. ",
+      h("button", { type: "button", class: "tt-link", text: "List them in Files", onclick: () => showFilesOf(n.id) }))));
+    return res;
   }
   function linksSection(n) {
     // what this used, by who made it; and who used what it made
@@ -655,8 +799,8 @@ function create(root, D, O, S, mountSignal) {
     if (!from.size && !to.size) return null;
     const list = (m, word) => m.size ? h("div", { class: "tt-chips tt-links" }, h("span", { class: "tt-chips-h", text: `${word} (${m.size})` }),
       [...m].sort((x, y) => byTime(byId.get(x[0]), byId.get(y[0]))).slice(0, 30).map(([id, fl]) => { const a = byId.get(id); return h("button", { type: "button", class: "tt-chip tt-chip-link", title: `${a.id} \u00b7 ${label(a.agent)}\n${[...new Set(fl.map(f => (f.paths || [])[0]))].join("\n")}`, onclick: () => go(id) },
-        a.kind === "call" ? a.tool : clip(oneLine(cmdText(a.command)), 36), h("span", { class: "tt-dim", text: " " + label(a.agent) })); }),
-      m.size > 30 ? h("span", { class: "tt-dim", text: `+${m.size - 30} more, in Provenance` }) : null) : null;
+        a.kind === "call" ? a.tool : clip(oneLine(cmdText(a.command)), 36), h("span", { class: "tt-muted", text: " " + label(a.agent) })); }),
+      m.size > 30 ? h("span", { class: "tt-muted", text: `+${m.size - 30} more, in Provenance` }) : null) : null;
     return sec("Links", null, list(from, "Inputs made by"), list(to, "Outputs used by"));
   }
   function openFile(info) {
@@ -700,7 +844,7 @@ function create(root, D, O, S, mountSignal) {
       isBrief ? (m.from ? h("span", null, "from ", who(m.from)) : h("span", { text: "set by the harness" }))
         : spawn ? h("span", null, who(m.to), m.model ? " \u00b7 " + shortModel(m.model) : "")
           : dir === "out" ? h("span", null, "to ", who(m.to)) : h("span", null, "from ", who(m.from)),
-      h("span", { class: "tt-grow" }), h("span", { class: "tt-dim", title: fmtAbs(m._t0), text: `${off(m._t0, agentStart(aid))} \u00b7 ${fmtClock(m._t0)}` })));
+      h("span", { class: "tt-grow" }), h("span", { class: "tt-muted", title: fmtAbs(m._t0), text: `${off(m._t0, agentStart(aid))} \u00b7 ${fmtClock(m._t0)}` })));
     const text = bodyText(m);
     if (text) {
       const lines = text.split("\n"), long = text.length > 700 || lines.length > 8;
@@ -714,7 +858,7 @@ function create(root, D, O, S, mountSignal) {
       }
     }
     if (spawn || isBrief) {
-      if (m.toolkits) el.append(h("div", { class: "tt-dim", text: "Toolkits: " + toolkitText(m.toolkits) }));
+      if (m.toolkits) el.append(h("div", { class: "tt-muted", text: "Toolkits: " + toolkitText(m.toolkits) }));
       if (m.role_prompt) {
         const btn = h("button", { type: "button", class: "tt-more-link", "aria-expanded": "false", text: `Role prompt (${num(m.role_prompt.length)} characters)` });
         let shown = null;
@@ -753,34 +897,22 @@ function create(root, D, O, S, mountSignal) {
   $.pWorld = h("div", { class: "tt-world" }, $.pEdges, $.pCards);
   $.pCanvas = h("div", { class: "tt-canvas", tabindex: "0", "aria-label": "Provenance graph" }, $.pWorld);
   $.pInfo = h("span", { class: "tt-count" });
-  const provPane = pane("Provenance", "tt-prov-pane");
-  provPane.body.append(h("div", { class: "tt-bar" },
+  const provPane = pane("tt-prov-pane");
+  provPane.body.append(h("div", { class: "tt-bar" }, paneTitle("Provenance"),
     h("span", { class: "tt-lbl", text: "Inputs" }), seg([[1, "1"], [2, "2"], [3, "3"], [6, "6"], [99, "All"]], { label: "Steps of inputs", get: () => P.up, set: v => { P.up = +v; renderProv(); } }),
     h("span", { class: "tt-lbl", text: "Used by" }), seg([[0, "0"], [1, "1"], [2, "2"], [99, "All"]], { label: "Steps of uses", get: () => P.down, set: v => { P.down = +v; renderProv(); } }),
     h("span", { class: "tt-grow" }), $.pInfo,
     h("div", { class: "tt-seg" }, h("button", { type: "button", "aria-label": "Zoom out", text: "\u2212", onclick: () => zoomProv(1 / 1.25) }), h("button", { type: "button", "aria-label": "Zoom in", text: "+", onclick: () => zoomProv(1.25) }), h("button", { type: "button", text: "Fit", onclick: () => fitProv() }))),
     $.pCanvas);
-  const provSide = pane("Selected", "tt-side-pane");
+  const provSide = pane("tt-side");
   $.pSide = h("div", { class: "tt-scroll", tabindex: "0" }); provSide.body.append($.pSide);
   $.views.prov = h("div", { class: "tt-view tt-v-prov", "data-view": "prov" }, provPane.el, provSide.el);
 
-  function applyProv() { const v = P.view; $.pWorld.style.transform = `translate(${v.x}px,${v.y}px) scale(${v.k})`; }
-  function fitProv() { const v = P.view, cw = $.pCanvas.clientWidth || 600, ch = $.pCanvas.clientHeight || 400; v.k = Math.max(0.3, Math.min(1, (cw - 32) / v.w, (ch - 32) / v.h)); v.x = Math.max(16, (cw - v.w * v.k) / 2); v.y = 16; applyProv(); }
-  function zoomProv(f) { const v = P.view, cx = $.pCanvas.clientWidth / 2, cy = $.pCanvas.clientHeight / 2, k2 = Math.min(2.5, Math.max(0.2, v.k * f)); v.x = cx - (cx - v.x) * (k2 / v.k); v.y = cy - (cy - v.y) * (k2 / v.k); v.k = k2; applyProv(); }
-  (function wireCanvas() {
-    let drag = null, dragged = false;
-    on($.pCanvas, "pointerdown", e => { if (e.button !== 0) return; drag = { x: e.clientX, y: e.clientY, vx: P.view.x, vy: P.view.y, moved: false }; });
-    on(global, "pointermove", e => { if (!drag) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (!drag.moved && Math.abs(dx) + Math.abs(dy) < 4) return; drag.moved = true; $.pCanvas.classList.add("tt-drag"); P.view.x = drag.vx + dx; P.view.y = drag.vy + dy; applyProv(); });
-    on(global, "pointerup", () => { if (drag && drag.moved) { dragged = true; later(() => { dragged = false; }, 0); } drag = null; $.pCanvas.classList.remove("tt-drag"); });
-    on($.pCanvas, "wheel", e => {
-      e.preventDefault();
-      const v = P.view, r = $.pCanvas.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
-      if (!e.ctrlKey && !e.metaKey) { v.x -= e.deltaX; v.y -= e.deltaY; applyProv(); return; }
-      const k2 = Math.min(2.5, Math.max(0.2, v.k * Math.exp(-e.deltaY * 0.01))); v.x = mx - (mx - v.x) * (k2 / v.k); v.y = my - (my - v.y) * (k2 / v.k); v.k = k2; applyProv();
-    }, { passive: false });
-    on($.pCanvas, "keydown", e => { const d = { ArrowLeft: [40, 0], ArrowRight: [-40, 0], ArrowUp: [0, 40], ArrowDown: [0, -40] }[e.key]; if (!d || e.target !== $.pCanvas) return; e.preventDefault(); P.view.x += d[0]; P.view.y += d[1]; applyProv(); });
-    on($.pCards, "click", e => { if (dragged) return; const c = e.target.closest(".tt-pcard"); if (c) { S.prov = c.dataset.id; notify(S.prov); renderProv(true); } });
-  })();
+  const PZ = panzoom($.pCanvas, $.pWorld, P.view);
+  function applyProv() { PZ.apply(); }
+  function fitProv() { PZ.fit(1); }
+  function zoomProv(f) { PZ.zoom(f); }
+  on($.pCards, "click", e => { if (PZ.dragged) return; const c = e.target.closest(".tt-pcard"); if (c) { S.prov = c.dataset.id; notify(S.prov); renderProv(true); } });
   function upstream(id) {
     const n = byId.get(id); if (!n) return [];
     if (n.kind === "file") return (inE.get(id) || []).filter(e => e.kind === "generated").map(e => [e.from, e]);
@@ -812,7 +944,7 @@ function create(root, D, O, S, mountSignal) {
       $.pEdges.setAttribute("width", 0); $.pEdges.setAttribute("height", 0);
       $.pCards.append(h("div", { class: "tt-empty tt-prov-empty", text: "Choose a file, a call or a command to see what it came from and what used it: Trace provenance in a box, or a file in Files." }));
       $.pSide.replaceChildren(h("div", { class: "tt-empty", text: "Nothing selected." }));
-      P.view = { x: 16, y: 16, k: 1, w: 100, h: 100 }; applyProv();
+      Object.assign(P.view, { x: 16, y: 16, k: 1, w: 100, h: 100 }); applyProv();
       return;
     }
     const layer = new Map([[f.id, 0]]), edges = [];
@@ -854,13 +986,13 @@ function create(root, D, O, S, mountSignal) {
       side.replaceChildren(box(n, { open: true, agent: true }), h("div", { class: "tt-actions" }, h("button", { type: "button", class: "tt-btn", text: "Show in the agent's work", onclick: () => focusItem(n.id) })));
     } else if (n.kind === "file") side.replaceChildren(...fileSide(n, null));
     else if (n.kind === "message") side.replaceChildren(messageCard(n, n.to, false), h("div", { class: "tt-actions" }, h("button", { type: "button", class: "tt-btn", text: "Show in the agent's work", onclick: () => focusItem(n.id) })));
-    else side.replaceChildren(h("h3", { class: "tt-side-h", text: n.label || n.id }), h("div", { class: "tt-dim", text: [shortModel(n.model), n.engine, n.id].filter(Boolean).join(" \u00b7 ") }),
+    else side.replaceChildren(h("h3", { class: "tt-side-h", text: n.label || n.id }), h("div", { class: "tt-muted", text: [shortModel(n.model), n.engine, n.id].filter(Boolean).join(" \u00b7 ") }),
       h("div", { class: "tt-actions" }, h("button", { type: "button", class: "tt-btn", text: "Open this agent", onclick: () => openAgent(n.id) })));
   }
   function actLi(id, e) {
     const a = byId.get(id); if (!a) return h("li", { text: id });
     return h("li", null, h("button", { type: "button", class: "tt-link", text: a.kind === "call" ? a.tool : clip(oneLine(cmdText(a.command)), 80), onclick: () => go(id) }),
-      h("span", { class: "tt-dim", text: ` ${label(a.agent)} \u00b7 ${off(a._t0)} ` }), e && e.inferred ? h("span", { class: "tt-tag tt-inferred", title: e.basis || "", text: "inferred" }) : null);
+      h("span", { class: "tt-muted", text: ` ${label(a.agent)} \u00b7 ${off(a._t0)} ` }), e && e.inferred ? h("span", { class: "tt-tag tt-inferred", title: e.basis || "", text: "inferred" }) : null);
   }
   function fileSide(n, rowOnly) {
     const rows = n ? (rowsByNode.get(n.id) || []) : [rowOnly];
@@ -889,9 +1021,9 @@ function create(root, D, O, S, mountSignal) {
         n ? h("button", { type: "button", class: "tt-btn", text: "Trace provenance", onclick: () => openProv(n.id) }) : null,
         r0 && S.tab !== "files" ? h("button", { type: "button", class: "tt-btn", text: "Show in Files", onclick: () => showFileRow(r0) }) : null),
       h("h3", { class: "tt-sec-h", text: `Generated by (${gens.length})` }),
-      gens.length ? h("ul", { class: "tt-linklist" }, gens.map(([id, e]) => actLi(id, e))) : h("div", { class: "tt-dim", text: "Nothing in the trace." }),
+      gens.length ? h("ul", { class: "tt-linklist" }, gens.map(([id, e]) => actLi(id, e))) : h("div", { class: "tt-muted", text: "Nothing in the trace." }),
       h("h3", { class: "tt-sec-h", text: `Used by (${num(users.length)})` }),
-      users.length ? userList : h("div", { class: "tt-dim", text: "Nothing in the trace." }),
+      users.length ? userList : h("div", { class: "tt-muted", text: "Nothing in the trace." }),
     ];
   }
 
@@ -900,8 +1032,8 @@ function create(root, D, O, S, mountSignal) {
   const LBL = 168, LH = 40, AX = 26;
   $.tl = s("svg", { class: "tt-tl", role: "img", "aria-label": "Timeline: a lane per agent" });
   $.tlScroll = h("div", { class: "tt-scroll tt-tl-scroll", tabindex: "0" }, $.tl);
-  const tlPane = pane("Timeline", "tt-tl-pane");
-  tlPane.body.append(h("div", { class: "tt-bar" },
+  const tlPane = pane("tt-tl-pane");
+  tlPane.body.append(h("div", { class: "tt-bar" }, paneTitle("Timeline"),
     seg([["call", "Tool calls"], ["shell", "Shell"], ["harness", "Harness"], ["message", "Messages"]], { multi: true, label: "Kinds shown", get: () => TL.kinds, set: v => { TL.kinds.has(v) ? TL.kinds.delete(v) : TL.kinds.add(v); renderTimeline(); } }),
     toggle("Failed only", () => TL.failed, v => { TL.failed = v; renderTimeline(); }),
     h("span", { class: "tt-grow" }), h("span", { class: "tt-count", text: "Scroll to zoom, drag to pan, click to open" }),
@@ -977,11 +1109,11 @@ function create(root, D, O, S, mountSignal) {
   $.fHead = h("div", { class: "tt-frow tt-fhead", role: "row" }, COLS.map(([k, t]) => k === "path" || k === "size" ? h("button", { type: "button", role: "columnheader", "data-sort": k, title: `Sort by ${t.toLowerCase()}`, text: t, onclick: () => { F.sort = k; renderFiles(); } }) : h("span", { role: "columnheader", text: t })));
   $.fBody = h("div", { class: "tt-fbody", role: "rowgroup" });
   $.fScroll = h("div", { class: "tt-scroll tt-fscroll", tabindex: "0", role: "table", "aria-label": "Files" }, $.fHead, $.fBody);
-  const filesPane = pane("Files", "tt-files-pane");
+  const filesPane = pane("tt-files-pane");
   const originSeg = seg([["", "Any"], ["recorded", "Recorded"], ["inferred", "Inferred"], ["unknown", "Unknown"], ["absent", "Absent", "Named by a call, and not in the sandbox now"]], { label: "Origin", get: () => F.origin, set: v => { F.origin = v; renderFiles(); } });
   const namedTog = toggle("Named by a call or command", () => F.named, v => { F.named = v; renderFiles(); });
-  filesPane.body.append(h("div", { class: "tt-bar" }, $.fq, h("span", { class: "tt-lbl", text: "Origin" }), originSeg, namedTog, h("span", { class: "tt-grow" }), $.fInfo), $.fScroll);
-  const fileSidePane = pane("Selected", "tt-side-pane");
+  filesPane.body.append(h("div", { class: "tt-bar" }, paneTitle("Files"), $.fq, h("span", { class: "tt-lbl", text: "Origin" }), originSeg, namedTog, h("span", { class: "tt-grow" }), $.fInfo), $.fScroll);
+  const fileSidePane = pane("tt-side");
   $.fSide = h("div", { class: "tt-scroll", tabindex: "0" }); fileSidePane.body.append($.fSide);
   $.views.files = h("div", { class: "tt-view tt-v-files", "data-view": "files" }, filesPane.el, fileSidePane.el);
   let fqT = 0;
@@ -1017,9 +1149,9 @@ function create(root, D, O, S, mountSignal) {
       const r = rows[i], g = r.gen && byId.get(r.gen), o = r.present ? (r.origin || "unknown") : "absent";
       frag.append(h("div", { class: "tt-frow" + (S.file === r.i ? " sel" : ""), role: "row", "data-i": i, style: { top: i * ROW_H + "px" } },
         h("span", { role: "cell", class: "tt-fpath", title: r.path }, r.path.includes("/") ? h("span", { class: "tt-fdir", text: r.path.slice(0, r.path.lastIndexOf("/") + 1) }) : null, h("span", { class: "tt-fbase", text: base(r.path) })),
-        h("span", { role: "cell", class: "tt-num", text: fmtBytes(r.bytes) }), h("span", { role: "cell", class: "tt-dim", text: r.sha ? r.sha.slice(0, 8) : "no hash" }),
+        h("span", { role: "cell", class: "tt-num", text: fmtBytes(r.bytes) }), h("span", { role: "cell", class: "tt-muted", text: r.sha ? r.sha.slice(0, 8) : "no hash" }),
         h("span", { role: "cell", class: "tt-o-" + o, text: o[0].toUpperCase() + o.slice(1) }),
-        h("span", { role: "cell", class: "tt-dim", text: g ? (g.kind === "call" ? g.tool : clip(oneLine(cmdText(g.command)), 60)) + " \u00b7 " + label(g.agent) : r.before ? "Older than the run" : "" })));
+        h("span", { role: "cell", class: "tt-muted", text: g ? (g.kind === "call" ? g.tool : clip(oneLine(cmdText(g.command)), 60)) + " \u00b7 " + label(g.agent) : r.before ? "Older than the run" : "" })));
     }
     $.fBody.replaceChildren(frag);
   }
@@ -1048,7 +1180,8 @@ function create(root, D, O, S, mountSignal) {
     S.tab = t;
     for (const b of $.tabs.children) { const sel = b.dataset.tab === t; b.classList.toggle("on", sel); b.setAttribute("aria-selected", sel ? "true" : "false"); }
     for (const k in $.views) $.views[k].classList.toggle("on", k === t);
-    if (t === "prov") renderProv();
+    if (t === "agents") refitGraph();
+    else if (t === "prov") renderProv();
     else if (t === "timeline") renderTimeline();
     else if (t === "files") { renderFiles(); if (S.file != null && FROWS[S.file]) selectFile(FROWS[S.file], true); }
     if (!silent) notify(t === "agents" ? S.agent : t === "prov" ? S.prov : null);
@@ -1070,10 +1203,10 @@ function create(root, D, O, S, mountSignal) {
   }
   function go(id, opts) {
     opts = opts || {};
-    if (!id) { if (S.tab !== "agents") setTab("agents", true); renderOverview(); if (!opts.silent) notify(null); return true; }
+    if (!id) { if (S.tab !== "agents") setTab("agents", true); closeAgent(opts.silent); return true; }
     if ($.views[id]) { setTab(id, opts.silent); return true; }
     const r = resolveAnchor(id);
-    if (!r) { if (S.tab !== "agents") setTab("agents", true); renderOverview(`There is no ${id} in this trace.`); return false; }
+    if (!r) { toast(`There is no ${id} in this trace.`); return false; }
     if (r.row) { showFileRow(r.row, opts.silent); return true; }
     const n = byId.get(r.id);
     if (n.kind === "agent") return n.id === "@system" ? false : openAgent(n.id, { silent: opts.silent });
@@ -1084,26 +1217,28 @@ function create(root, D, O, S, mountSignal) {
     if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest("input,select,textarea")) return;
     const t = { 1: "agents", 2: "prov", 3: "timeline", 4: "files" }[e.key];
     if (t) { setTab(t); return; }
+    if (e.key === "Escape") { closePops(); return; }
     if (e.key === "/" && S.tab === "agents" && $.q && $.q.isConnected) { e.preventDefault(); $.q.focus(); }
     if (e.key === "/" && S.tab === "files") { e.preventDefault(); $.fq.focus(); }
   });
   if (O.hash) on(global, "hashchange", () => { const id = decodeURIComponent(global.location.hash.slice(1)); if (id) go(id, { silent: true }); });
   if (typeof ResizeObserver === "function") {
     let w = 0;
-    const ro = new ResizeObserver(() => { const nw = root.clientWidth; if (nw === w) return; w = nw; schedule(() => { if (S.tab === "timeline") renderTimeline(); else if (S.tab === "files") { F.last = ""; drawFiles(); } }); });
+    const ro = new ResizeObserver(() => { const nw = root.clientWidth; if (nw === w) return; w = nw; schedule(() => { if (S.tab === "timeline") renderTimeline(); else if (S.tab === "files") { F.last = ""; drawFiles(); } else if (S.tab === "agents") G.pz.fit(1); }); });
     ro.observe(root); observers.push(ro);
   }
 
   // ── start ────────────────────────────────────────────────────────────
-  renderTree();
+  renderGraph(); renderTree();
   const keep = { tab: S.tab, agent: S.agent };
   if (keep.agent && byId.has(keep.agent)) {
     openAgent(keep.agent, { silent: true });
     // the same data again, or more of it (a running session): stay where the reader was
     if (S.place && S.place.agent === keep.agent && $.seqScroll) { if (S.place.n > A.rendered) appendChunk(S.place.n - A.rendered); $.seqScroll.scrollTop = S.place.top; }
-  } else renderOverview();
+  } else S.agent = null;
   S.place = null;
   setTab(keep.tab, true);
+  G.pz.fit(1);
   if (O.hash && global.location.hash.length > 1) go(decodeURIComponent(global.location.hash.slice(1)), { silent: true });
   else if (O.open) go(String(O.open).replace(/^#/, ""), { silent: true });
 

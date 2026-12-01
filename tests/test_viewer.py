@@ -57,20 +57,36 @@ def test_assets_are_the_two_files():
     assert sorted(p.name for p in a["dir"].iterdir() if p.suffix in (".css", ".js", ".html")) == ["viewer.css", "viewer.js"]
 
 
-def test_tokens_carry_hylos_names_with_dark_defaults_and_a_light_theme():
+def test_tokens_carry_hylos_names_with_tooltraces_own_defaults():
+    """The names are hylo's, so a host recolours both with one stylesheet; the
+    default values are tooltrace's own: a light page with an orange accent,
+    and its dark variant on request or with the system when asked to follow."""
     blocks = [(s, b, at) for s, b, at in _rules(CSS) if "--bg:" in b]
     assert [s for s, _b, _a in blocks] == [
-        ".tooltrace:not(.tt-host-tokens)", '.tooltrace:not(.tt-host-tokens)[data-theme="light"]',
-        '.tooltrace:not(.tt-host-tokens):not([data-theme="dark"])']
-    assert blocks[2][2] == ["@media (prefers-color-scheme: light)"]
-    dark = dict(re.findall(r"(--[\w-]+):\s*([^;]+);", blocks[0][1]))
+        ".tooltrace:not(.tt-host-tokens)", '.tooltrace:not(.tt-host-tokens)[data-theme="dark"]',
+        '.tooltrace:not(.tt-host-tokens)[data-theme="auto"]']
+    assert blocks[2][2] == ["@media (prefers-color-scheme: dark)"]
+    light = dict(re.findall(r"(--[\w-]+):\s*([^;]+);", blocks[0][1]))
     for t in TOKENS:
-        assert t in dark, t
-    assert dark["--bg"] == "#0b0f0c" and dark["--green"] == "#00ff41" and dark["--header"] == "#1b4d3e"
-    assert dark["--radius"] == "9px" and dark["--fs"] == "13px" and dark["--border"] == "var(--green)"
-    light = dict(re.findall(r"(--[\w-]+):\s*([^;]+);", blocks[1][1]))
-    assert light == dict(re.findall(r"(--[\w-]+):\s*([^;]+);", blocks[2][1]))
-    assert light["--bg"] == "#f6f8f4" and light["--green"] == "#0a8f2e"
+        assert t in light, t
+    assert light["--bg"] == "#ffffff" and light["--green"] == "#c86400" and light["--fg"] == "#1d2126"
+    # the font and the corner radius are hylo's
+    assert light["--radius"] == "9px" and light["--fs"] == "13px" and light["--mono"].startswith('"JetBrains Mono", "SF Mono"')
+    assert "color-scheme: light" in blocks[0][1] and "color-scheme: dark" in blocks[1][1]
+    dark = dict(re.findall(r"(--[\w-]+):\s*([^;]+);", blocks[1][1]))
+    assert dark == dict(re.findall(r"(--[\w-]+):\s*([^;]+);", blocks[2][1]))
+    assert dark["--bg"] == "#17191c" and dark["--green"] == "#de8028"
+    # with the host's tokens the viewer declares none of them
+    assert all(":not(.tt-host-tokens)" in s for s, _b, _a in blocks)
+
+
+def test_the_graph_is_drawn_with_tokens():
+    """Lines, arcs, arrowheads and cards take their colour from the tokens, so a recoloured host recolours the graph."""
+    rules = {s: b for s, b, _a in _rules(CSS)}
+    assert "stroke: var(--faint)" in rules[".tooltrace .tt-e-tree"]
+    assert "stroke: var(--tt-msg)" in rules[".tooltrace .tt-e-msg"] and "fill: var(--tt-msg)" in rules[".tooltrace .tt-arrow"]
+    assert "border: 1px solid var(--tt-card)" in rules[".tooltrace .tt-acard"] and "border-radius: var(--tt-r)" in rules[".tooltrace .tt-acard"]
+    assert not re.search(r"(stroke|fill)=\"(#|rgb)", JS)
 
 
 def test_no_colour_font_or_radius_outside_the_tokens():

@@ -1,7 +1,7 @@
 """``tooltrace``: export, import, open and validate provenance traces.
 
     tooltrace export <trace-dir> -o <record-dir> [--sandbox DIR] [--commands KIND:PATH]... [--title T]
-    tooltrace import hylo <session-dir> -o <trace-dir> [--sandbox DIR]
+    tooltrace import hylo <session-dir> -o <trace-dir> [--sandbox DIR] [--live]
     tooltrace open <record>
     tooltrace validate <trace-dir>
 """
@@ -58,7 +58,7 @@ def cmd_import(a: argparse.Namespace) -> int:
         versions[k] = val
     try:
         r = import_session(Path(a.path), Path(a.output), sandbox=Path(a.sandbox) if a.sandbox else None,
-                           versions=versions, force=a.force)
+                           versions=versions, force=a.force, live=a.live)
     except HyloImportError as exc:
         return _err(str(exc))
     print(f"Wrote {r['out']}: {r['agents']} agents, {r['calls']} calls, {r['messages']} messages")
@@ -66,6 +66,8 @@ def cmd_import(a: argparse.Namespace) -> int:
     print(f"  sandbox {r['sandbox'] or '(none found; calls carry no files)'}")
     if r["versions"]:
         print("  versions " + ", ".join(f"{k} {v}" for k, v in sorted(r["versions"].items())))
+    if r.get("clock_offset_s"):
+        print(f"  file times are {r['clock_offset_s']:+.1f} s from the log's clock (a run in a container)")
     return 0
 
 
@@ -124,11 +126,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     i = sub.add_parser("import", help="build a trace directory from another log")
     i.add_argument("source", choices=["hylo", "conjure"], help="hylo (conjure: its name before 0.3.0)")
-    i.add_argument("path", help="a hylo session directory (or a run holding one)")
+    i.add_argument("path", help="a hylo session directory (or a run or project holding one)")
     i.add_argument("-o", "--output", required=True, help="trace directory to write")
     i.add_argument("--sandbox", help="the agents' working directory (default: from the session)")
     i.add_argument("--version", action="append", metavar="TOOLKIT=VERSION",
                    help="toolkit version to record when the run did not (repeatable)")
+    i.add_argument("--live", action="store_true",
+                   help="the session is still running: leave agents with no termination open")
     i.add_argument("--force", action="store_true")
     i.set_defaults(fn=cmd_import)
 

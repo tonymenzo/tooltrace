@@ -116,8 +116,11 @@ def _read_file(f: Path) -> Session:
                 if sp is not None or item.get("server") == "toolbase":
                     s.mcp.append(((sp[1] if sp else tool), args, epoch(p.get("started_at_ms")) or ts))
             elif itype == "FileChange" and item.get("id"):
-                paths = [c.get("path") for c in (item.get("changes") or []) if isinstance(c, dict)]
-                paths = [x for x in paths if isinstance(x, str)]
+                # current Codex maps each path to its change; older builds list them
+                ch = item.get("changes") or []
+                paths = list(ch) if isinstance(ch, dict) else [
+                    c.get("path") for c in ch if isinstance(c, dict)]
+                paths = [x for x in paths if isinstance(x, str) and x]
                 if paths:
                     s.commands.append(make_command(
                         source="codex", session=s.session, tool_use_id=str(item["id"]),

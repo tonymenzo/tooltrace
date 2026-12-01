@@ -16,7 +16,8 @@ Claude Code, Codex or hylo transcripts. Stdlib only, Python 3.10+.
 ## Commands
 
 ```sh
-# a retroactive trace of a hylo session (any past run)
+# a retroactive trace of a hylo session (any past run; a session directory,
+# or a run or project holding one; --live for one still running)
 tooltrace import hylo runs/x/hylo-native/sessions/x -o trace/
 
 # the record: trace.json, prov.json (W3C PROV-JSON), files.json, files/, index.html
@@ -39,13 +40,44 @@ way; `tb trace export` calls tooltrace when it is installed.
 ## The viewer
 
 One static `index.html`, no server and no network. It opens on the agent
-graph; selecting an agent shows its work in order: tool calls as boxes in the
-style of a Phenomaton note's citations (tool and `toolkit@version` on an
-orange frame, arguments, result, files with hashes, failures in red), shell
-commands in grey, briefs and messages between them. Secondary views trace a
-file or call back to its inputs, lay the run out on a timeline, and list every
-file with its origin. `index.html#c-<id>` opens a call directly, so a note can
-link its citations to the run.
+graph: the agents as cards in spawn order, with lines for who spawned whom
+and arcs for who wrote to whom, panned by dragging and zoomed with the
+wheel. Selecting an agent shows its work in order beside the graph: tool
+calls as boxes in the style of a Phenomaton note's citations (the tool and
+`toolkit@version` on an orange frame, state, time and duration, arguments,
+result, files with hashes, failures in red), shell commands in grey, the
+harness's own tools (Read, Grep, Skill) fainter, briefs and messages between
+them. Long arguments and results are folded with a count of what is hidden,
+a result says how much of it the record holds, and a file's row opens to its
+path, full hash, size and origin. Secondary views trace a file or call back
+to its inputs, lay the run out on a timeline, and list every file with its
+origin. `index.html#c-<id>` opens a call directly, so a note can link its
+citations to the run. Keys `1` to `4` switch views and `/` goes to the search.
+
+Dark by default, light on the toggle (the choice is remembered). The accent
+is orange: the tool-call frames, and everything that stands for a message.
+The typeface and the shapes of the boxes, graph cards and edges are hylo's; every colour, font and radius is a
+CSS variable with hylo's name, so a host recolours the viewer.
+
+## In another application
+
+The viewer is one stylesheet and one script that a host serves and mounts in
+its own page, under a strict Content-Security-Policy, with its data built in
+memory from a session that may still be running:
+
+```python
+from tooltrace import session, viewer
+data = session.viewer_data("runs/x/hylo-native/sessions/x", live=True)
+viewer.assets()   # viewer.css and viewer.js, to serve as static files
+```
+
+```js
+const v = TooltraceViewer.mount(element, {data}, {tokens: "host", onOpenFile, onNavigate});
+v.open("c-7f3a9e01bc"); v.setTheme("light"); v.destroy();
+```
+
+[docs/EMBEDDING.md](docs/EMBEDDING.md) has the options, the callbacks and the
+tokens.
 
 ## What a record shares
 

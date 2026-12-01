@@ -62,7 +62,7 @@ def sanitize_args(args: Dict[str, Any], max_str: Optional[int] = ARG_STR_MAX) ->
 def result_digest(text: Any) -> Dict[str, Any]:
     s = "" if text is None else (text if isinstance(text, str) else str(text))
     return {"sha256": hashlib.sha256(s.encode("utf-8", "replace")).hexdigest(),
-            "head": s[:RESULT_HEAD_CHARS]}
+            "head": s[:RESULT_HEAD_CHARS], "chars": len(s)}
 
 
 def build_call_entry(*, id: str, agent: Optional[str], toolkit: Optional[str],
@@ -123,7 +123,7 @@ def sha256_file(path: str, st: os.stat_result) -> str:
             h.update(chunk)
     digest = h.hexdigest()
     with _hash_cache_guard:
-        if len(_hash_cache) > 10000:
+        if len(_hash_cache) > 200000:
             _hash_cache.clear()
         _hash_cache[key] = digest
     return digest
@@ -136,10 +136,14 @@ def collect_files(
     base: Optional[PathLike] = None,
     declared: Optional[Iterable[PathLike]] = None,
     hash_limit: int = DEFAULT_HASH_LIMIT,
+    aliases: Iterable[str] = (),
 ) -> List[Dict[str, Any]]:
     """Regular files named in ``args``, ``result`` and ``declared`` that exist
     now. Relative names resolve against ``base``; a file under ``base`` is
-    recorded relative to it, any other by its absolute path."""
+    recorded relative to it, any other by its absolute path. ``aliases`` are
+    other paths ``base`` was known by when the call ran (a container's mount
+    point): a name under one is read under ``base``."""
+    alias_list = [a.rstrip("/") for a in aliases if a and a.rstrip("/")]
     base_p = Path(base).expanduser() if base else Path.cwd()
     try:
         base_real = os.path.realpath(base_p)
@@ -162,6 +166,10 @@ def collect_files(
         if raw.startswith("file://"):
             raw = raw[len("file://"):]
         p = os.path.expanduser(raw.strip())
+        for a in alias_list:
+            if p == a or p.startswith(a + "/"):
+                p = str(base_p) + p[len(a):]
+                break
         full = p if os.path.isabs(p) else os.path.join(base_p, p)
         try:
             st = os.stat(full)

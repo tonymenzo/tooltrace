@@ -77,10 +77,33 @@ def epoch(ts: Any) -> Optional[float]:
     return None
 
 
+def clock_offset(gaps: List[float]) -> Tuple[float, int]:
+    """How far the filesystem's clock is ahead of the log's, from ``gaps``:
+    one ``mtime - time the write returned`` per file an agent wrote by name.
+    A run on the host gives gaps near zero. A run in a container whose clock
+    is apart from the host's gives them all the same shift, which is returned
+    with the number of writes that agree. Files rewritten later give larger,
+    scattered gaps: the answer is the tightest group (within 1.5 s) when it
+    holds at least two writes and at least half of them, and zero otherwise
+    or when the shift is under a second."""
+    xs = sorted(g for g in gaps if abs(g) <= 3600)
+    best: List[float] = []
+    j = 0
+    for i in range(len(xs)):
+        while xs[i] - xs[j] > 1.5:
+            j += 1
+        if i - j + 1 > len(best):
+            best = xs[j:i + 1]
+    if len(best) < 2 or 2 * len(best) < len(xs):
+        return 0.0, len(best)
+    mid = best[len(best) // 2]
+    return (round(mid, 3) if abs(mid) >= 1.0 else 0.0), len(best)
+
+
 def digest(text: Any) -> Dict[str, Any]:
     s = "" if text is None else (text if isinstance(text, str) else str(text))
     return {"sha256": hashlib.sha256(s.encode("utf-8", "replace")).hexdigest(),
-            "head": s[:RESULT_HEAD_CHARS]}
+            "head": s[:RESULT_HEAD_CHARS], "chars": len(s)}
 
 
 def text_of(content: Any) -> str:
@@ -187,8 +210,12 @@ def split_mcp_name(name: str) -> Optional[Tuple[Optional[str], str]]:
 
 
 def write_paths(tool: str, args: Dict[str, Any]) -> List[str]:
-    """Files named by a file-writing tool use."""
+    """Files named by a file-writing tool use (Codex's ``edit`` lists its
+    ``changes``)."""
     out = []
+    for c in (args.get("changes") or []) if tool == "edit" else []:
+        if isinstance(c, dict) and isinstance(c.get("path"), str) and c["path"]:
+            out.append(c["path"])
     for k in ("file_path", "notebook_path", "path"):
         v = args.get(k)
         if isinstance(v, str) and v:

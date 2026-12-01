@@ -12,7 +12,7 @@ reads shell commands from harness transcripts (``importers``). Writes::
       files.json    every file: path, size, hash, the node that generated it
       files/        copies of small files, at their sandbox-relative paths
 
-See ``docs/TRACE.md`` for the formats and the PROV mapping.
+See ``docs/FORMAT.md`` for the formats and the PROV mapping.
 """
 
 from __future__ import annotations
@@ -213,9 +213,14 @@ def _ancestors(rel: str) -> List[str]:
 class _Resolver:
     """Map path-like strings from commands and arguments onto the sandbox."""
 
-    def __init__(self, sandbox: Optional[Path], files: Dict[str, Dict[str, Any]]):
+    def __init__(self, sandbox: Optional[Path], files: Dict[str, Dict[str, Any]],
+                 aliases: Iterable[str] = ()):
         self.root = os.path.realpath(sandbox) if sandbox else None
         self.raw_root = str(sandbox) if sandbox else None
+        # Other paths the sandbox was known by while the run went (a container's
+        # mount point, a directory since moved): names under them land in it too.
+        self.aliases = [a.rstrip(os.sep) for a in aliases
+                        if a and a.rstrip(os.sep) and a.rstrip(os.sep) not in (self.root, self.raw_root)]
         self.files = files
         dirs: Set[str] = set()
         for rel in files:
@@ -230,13 +235,15 @@ class _Resolver:
         if raw.startswith("file://"):
             raw = raw[7:]
         raw = os.path.expanduser(raw)
+        if self.aliases:
+            raw = self.local(raw)
         cands = []
         if os.path.isabs(raw):
             cands.append(raw)
         else:
             for c in cwds:
                 if c:
-                    cands.append(os.path.join(c, raw))
+                    cands.append(os.path.join(self.local(c), raw))
             cands.append(os.path.join(self.root, raw))
         for c in cands:
             p = os.path.normpath(c)
@@ -249,16 +256,34 @@ class _Resolver:
                         return r
         return None
 
+    def local(self, path: str) -> str:
+        """``path`` with an alias of the sandbox replaced by the sandbox."""
+        for a in self.aliases:
+            if path == a or path.startswith(a + os.sep):
+                return self.root + path[len(a):]
+        return path
+
 
 def _merge_logged(cmds: List[Dict[str, Any]], logged: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Add the commands a harness logged in the trace (``commands.jsonl``) to
-    those read from transcripts. Both use the same id for one tool use; a
-    transcript's entry is richer (cwd, exit code, output), so it is kept and
-    the log only fills what it lacks."""
+    those read from transcripts. A transcript's entry is richer (cwd, exit
+    code, output), so it is kept and the log only fills what it lacks.
+
+    Claude's tool-use ids give both the same command id. Codex's item ids
+    (``item_5``) repeat, so the harness salts them its own way and a transcript
+    reader another: there the two are matched by agent, command text and time
+    (the same item id first), and the entry takes the id the harness logged,
+    which is the one a note written during the run cites."""
     by_id = {c["id"]: c for c in cmds}
     counts: Dict[str, int] = {}
     for e in logged:
         counts[str(e.get("id"))] = counts.get(str(e.get("id")), 0) + 1
+    loose: Dict[Tuple[str, str], List[Dict[str, Any]]] = {}
+    for c in cmds:
+        if not str(c.get("tool_use_id") or "").startswith("toolu_"):
+            for key in _loose_keys(c):
+                loose.setdefault(key, []).append(c)
+    taken: Set[int] = set()
     for n, e in enumerate(logged):
         if not e.get("id") or not isinstance(e.get("command"), str) or not e.get("agent"):
             continue
@@ -269,6 +294,25 @@ def _merge_logged(cmds: List[Dict[str, Any]], logged: List[Dict[str, Any]]) -> L
             e = dict(e, id="cmd-" + hashlib.sha256(
                 f"{e['agent']}:{tid}:{e.get('ts_start')}:{n}".encode("utf-8")).hexdigest()[:10])
         prev = by_id.get(e["id"])
+        if prev is None and not tid.startswith("toolu_"):
+            t = _epoch(e.get("ts_start"))
+            best = None
+            for c in [c for key in _loose_keys(e) for c in loose.get(key, [])]:
+                if id(c) in taken:
+                    continue
+                tc = _epoch(c.get("ts_start"))
+                gap = abs(tc - t) if tc is not None and t is not None else 0.0
+                if gap > 30.0:
+                    continue
+                key = (c.get("native_id") != tid, gap)
+                if best is None or key < best[0]:
+                    best = (key, c)
+            if best is not None:
+                prev = best[1]
+                taken.add(id(prev))
+                del by_id[prev["id"]]
+                prev["id"] = e["id"]
+                by_id[prev["id"]] = prev
         if prev is not None:
             for k in ("agent", "ts_start", "ts_end", "ok", "writes"):
                 if not prev.get(k) and e.get(k):
@@ -283,6 +327,33 @@ def _merge_logged(cmds: List[Dict[str, Any]], logged: List[Dict[str, Any]]) -> L
                           "command": e["command"], "ok": e.get("ok"), "exit_code": e.get("exit_code"),
                           "background": False, "attributed_by": "trace"}
     return sorted(by_id.values(), key=lambda c: (c.get("ts_start") or "", c["id"]))
+
+
+def _loose_text(cmd: Any) -> str:
+    """A command line without its quoting: two harnesses render the same
+    command with different shell escapes (``$`` as ``'$'``, ``!`` as ``"'!``)."""
+    return re.sub(r"\s+", " ", re.sub(r"[\"'\\]", "", str(cmd or ""))).strip()
+
+
+def _loose_keys(c: Dict[str, Any]) -> List[Tuple[str, str]]:
+    """What two views of one command share: its agent with its text, or with
+    the files it writes (one harness says ``edit x``, another ``apply_patch x``)."""
+    keys = [(str(c.get("agent")), _loose_text(c.get("command")))]
+    if c.get("writes"):
+        keys.append((str(c.get("agent")), "writes:" + "|".join(sorted(os.path.basename(str(w)) for w in c["writes"]))))
+    return keys
+
+
+def shell_targets(text: str) -> List[str]:
+    """Files a command line names as write targets: redirections, ``tee``,
+    ``-o``/``--output``, and the usual Python writes in an inline script."""
+    out: List[str] = []
+    for rx in _TARGET_RES:
+        for m in rx.finditer((text or "")[:200000]):
+            t = m.group(1).rstrip(".:,")
+            if t and t not in out:
+                out.append(t)
+    return out
 
 
 def _carry_cwd(cmds: List[Dict[str, Any]], sandbox: Any) -> None:
@@ -316,13 +387,13 @@ def _command_mentions(cmd: Dict[str, Any], res: _Resolver
     cwd = cmd.get("cwd")
     cwd_abs = None
     if cwd:
-        cwd_abs = cwd if os.path.isabs(cwd) else os.path.join(res.root or "", cwd)
+        cwd_abs = res.local(cwd) if os.path.isabs(cwd) else os.path.join(res.root or "", cwd)
     cwds: List[Optional[str]] = [cwd_abs]
     for m in _CD_RE.finditer(text):
         target = m.group(1).strip("\"'")
         base = cwd_abs or res.root
         t = os.path.expanduser(target)
-        cwds.insert(0, t if os.path.isabs(t) else os.path.join(base or "", t))
+        cwds.insert(0, res.local(t) if os.path.isabs(t) else os.path.join(base or "", t))
     files: List[str] = []
     dirs: Set[str] = set()
     script = None
@@ -356,14 +427,13 @@ def _command_mentions(cmd: Dict[str, Any], res: _Resolver
         if len(files) >= MAX_NAMED_PER_COMMAND:
             break
     targets: Set[str] = set()
-    for rx in _TARGET_RES:
-        for m in rx.finditer(text[:200000]):
-            r = res.rel(m.group(1).rstrip(".:,"), cwds)
-            if r and r in res.files:
-                targets.add(r)
-                if r not in seen:
-                    seen.add(r)
-                    files.append(r)
+    for t in shell_targets(text):
+        r = res.rel(t, cwds)
+        if r and r in res.files:
+            targets.add(r)
+            if r not in seen:
+                seen.add(r)
+                files.append(r)
     return files, dirs, script, targets
 
 
@@ -392,13 +462,14 @@ def account_names() -> List[str]:
 
 
 def redaction_rules(*, sandbox: Optional[Path], trace_dir: Optional[Path],
-                    extra: Iterable[str] = (), names: Optional[Iterable[str]] = None
-                    ) -> Tuple[List[Tuple[str, str]], List[Tuple["re.Pattern[str]", str]]]:
+                    extra: Iterable[str] = (), names: Optional[Iterable[str]] = None,
+                    aliases: Iterable[str] = ()) -> Tuple[List[Tuple[str, str]], List[Tuple["re.Pattern[str]", str]]]:
     """Literal replacements (paths) and whole-word patterns (account names,
     ``--redact`` strings), applied in that order."""
     pairs: List[Tuple[str, str]] = []
     if sandbox is not None:
         pairs += [(str(sandbox), "<sandbox>"), (os.path.realpath(sandbox), "<sandbox>")]
+        pairs += [(a, "<sandbox>") for a in aliases if a and len(a) > 3]
     if trace_dir is not None:
         pairs += [(str(trace_dir), "<trace>"), (os.path.realpath(trace_dir), "<trace>")]
     home = str(Path.home())
@@ -441,6 +512,23 @@ def _redactor(pairs: List[Tuple[str, str]], words=()) -> Callable[[Any], Any]:
 # ── export ─────────────────────────────────────────────────────────────
 
 
+def read_trace(trace_dir: Path) -> Dict[str, Any]:
+    """A trace directory's entries: ``{"agents", "calls", "messages",
+    "commands", "warnings", "torn"}`` (``torn``: some line was unreadable)."""
+    trace_dir = Path(trace_dir)
+    agent_events, bad_a = _read_counting(trace_dir / AGENTS_FILE)
+    calls, bad_c = _read_counting(trace_dir / CALLS_FILE)
+    messages, bad_m = _read_counting(trace_dir / MESSAGES_FILE)
+    logged, bad_k = _read_counting(trace_dir / COMMANDS_FILE)
+    warnings = []
+    for n, name in ((bad_a, AGENTS_FILE), (bad_c, CALLS_FILE), (bad_m, MESSAGES_FILE), (bad_k, COMMANDS_FILE)):
+        if n:
+            warnings.append(f"{name}: {n} torn or unreadable line(s) skipped "
+                            "(a writer killed mid-line)")
+    return {"agents": agent_events, "calls": calls, "messages": messages, "commands": logged,
+            "warnings": warnings, "torn": bool(bad_a or bad_c or bad_m)}
+
+
 def export(
     trace_dir: Path,
     out: Path,
@@ -459,7 +547,6 @@ def export(
 ) -> Dict[str, Any]:
     """Write the record; return a summary (counts, sizes, warnings)."""
     t_begin = time.time()
-    say = progress or (lambda _m: None)
     trace_dir = Path(trace_dir).expanduser().absolute()
     out = Path(out).expanduser().absolute()
     if copy_mode not in COPY_MODES:
@@ -478,18 +565,65 @@ def export(
         for name in ("index.html", "trace.json", "prov.json", "files.json"):
             (out / name).unlink(missing_ok=True)
         shutil.rmtree(out / "files", ignore_errors=True)
-    warnings: List[str] = []
 
-    # ── entries ──
-    agent_events, bad_a = _read_counting(trace_dir / AGENTS_FILE)
-    calls, bad_c = _read_counting(trace_dir / CALLS_FILE)
-    messages, bad_m = _read_counting(trace_dir / MESSAGES_FILE)
-    logged, bad_k = _read_counting(trace_dir / COMMANDS_FILE)
-    for n, name in ((bad_a, AGENTS_FILE), (bad_c, CALLS_FILE), (bad_m, MESSAGES_FILE), (bad_k, COMMANDS_FILE)):
-        if n:
-            warnings.append(f"{name}: {n} torn or unreadable line(s) skipped "
-                            "(a writer killed mid-line)")
-    calls = [c for c in calls if c.get("id")]
+    b = build(read_trace(trace_dir), sandbox=sandbox, commands=commands, copy_to=out,
+              copy_limit=copy_limit, copy_total=copy_total, copy_mode=copy_mode, hash_limit=hash_limit,
+              redact=redact, redact_extra=redact_extra, title=title, trace_dir=trace_dir,
+              session=(trace_dir.parent.name if trace_dir.name in ("trace", "traces", ".") else trace_dir.name),
+              progress=progress)
+    trace_doc, rows, meta = b["trace"], b["files"], b["trace"]["meta"]
+    out.mkdir(parents=True, exist_ok=True)
+    _dump(out / "trace.json", trace_doc)
+    _dump(out / "files.json", {"schema": FILES_SCHEMA, "sandbox": meta["sandbox"], "files": rows})
+    _dump(out / "prov.json", to_prov(trace_doc["nodes"], trace_doc["edges"]))
+    from .viewer import render
+    (out / "index.html").write_text(render(trace_doc, rows), encoding="utf-8")
+
+    sizes = {name: (out / name).stat().st_size
+             for name in ("index.html", "trace.json", "prov.json", "files.json")}
+    total = sum(sizes.values()) + meta["counts"]["copied_bytes"]
+    return {"out": str(out), "meta": meta, "sizes": sizes, "record_bytes": total,
+            "seconds": round(time.time() - t_begin, 1),
+            "sessions": [(s.source, s.session, getattr(s, "attributed_by", None)) for s in b["sessions"]]}
+
+
+def build(
+    entries: Dict[str, Any],
+    *,
+    sandbox: Optional[Path] = None,
+    commands: Iterable[str] = (),
+    command_entries: Optional[List[Dict[str, Any]]] = None,
+    copy_to: Optional[Path] = None,
+    copy_limit: int = DEFAULT_COPY_LIMIT,
+    copy_total: int = DEFAULT_COPY_TOTAL,
+    copy_mode: str = "graph",
+    hash_limit: Optional[int] = None,
+    redact: bool = True,
+    redact_extra: Iterable[str] = (),
+    title: Optional[str] = None,
+    session: Optional[str] = None,
+    trace_dir: Optional[Path] = None,
+    live: bool = False,
+    progress: Optional[Callable[[str], None]] = None,
+) -> Dict[str, Any]:
+    """The record's graph and file index from a trace's entries
+    (``read_trace``), in memory: ``{"trace": {schema, meta, nodes, edges},
+    "files": [rows], "sessions": [...]}``. With ``copy_to`` the small files are
+    copied under it as ``export`` does; without, nothing is written anywhere.
+
+    ``command_entries`` are transcript commands already read (see
+    ``importers.commands.collect``), used instead of reading ``commands``.
+    ``live`` says the run was still going: agents with no end are expected."""
+    say = progress or (lambda _m: None)
+    if copy_mode not in COPY_MODES:
+        raise ExportError(f"copy mode must be one of {', '.join(COPY_MODES)}")
+    if sandbox is not None:
+        sandbox = Path(sandbox).expanduser().absolute()
+    warnings: List[str] = list(entries.get("warnings") or [])
+    agent_events = list(entries.get("agents") or [])
+    messages = list(entries.get("messages") or [])
+    logged = list(entries.get("commands") or [])
+    calls = [c for c in (entries.get("calls") or []) if c.get("id")]
 
     g = Graph()
     agents: Dict[str, Dict[str, Any]] = {}
@@ -516,7 +650,7 @@ def export(
             agent(aid)["ts_end"] = e.get("ts")
 
     # ── messages: spawns (briefs), sends, terminations ──
-    n_msg = 0
+    aliases: List[str] = []
     for i, m in enumerate(messages):
         ev, src, dst, ts = m.get("event"), m.get("from"), m.get("to"), m.get("ts")
         if ev == "spawn" and dst:
@@ -528,12 +662,13 @@ def export(
                    "initial_message": m.get("initial_message"), "model": m.get("model"),
                    "engine": m.get("engine"), "toolkits": m.get("toolkits")})
             a["spawn"] = mid
+            if isinstance(m.get("sandbox_dir"), str) and m["sandbox_dir"] not in aliases:
+                aliases.append(m["sandbox_dir"])
             if src:
                 agent(str(src))
                 g.edge("spawned", str(src), str(dst), ts=ts)
                 g.edge("sent", str(src), mid, ts=ts)
             g.edge("received", mid, str(dst), ts=ts)
-            n_msg += 1
         elif ev == "send":
             mid = "m-" + str(m.get("msg_id") or hashlib.sha256(
                 json.dumps(m, sort_keys=True, default=str).encode()).hexdigest()[:10]).removeprefix("msg-")
@@ -546,7 +681,6 @@ def export(
                 g.edge("sent", str(src), mid, ts=ts)
             if dst:
                 g.edge("received", mid, str(dst), ts=ts)
-            n_msg += 1
         elif ev == "terminate" and dst:
             a = agent(str(dst))
             a["terminated"] = {"ts": ts, "by": src, "cascade": m.get("cascade")}
@@ -569,21 +703,25 @@ def export(
     if sandbox is not None:
         say(f"scanning {sandbox}")
         sb_files = scan_sandbox(sandbox, hash_limit=hash_limit, known=known_hashes, progress=say)
-    res = _Resolver(sandbox, sb_files)
+        aliases = [a for a in aliases if os.path.realpath(a) != os.path.realpath(sandbox)]
+    res = _Resolver(sandbox, sb_files, aliases)
 
     # ── commands: the trace's own log, and transcripts ──
     cmds: List[Dict[str, Any]] = []
     sessions: List[Any] = []
-    if commands:
+    commands = list(commands)
+    if command_entries is not None:
+        cmds = [dict(c) for c in command_entries]
+    elif commands:
         from .importers.commands import collect
         say("reading transcripts")
-        cmds, notes, sessions = collect(list(commands), agents, calls)
+        cmds, notes, sessions = collect(commands, agents, calls)
         warnings += notes
-        for cmd in cmds:
-            a = agent(cmd["agent"])
-            if a.get("label") is None and cmd["agent"].startswith(("ag-claude-", "ag-codex-", "ag-hylo-", "ag-conjure-")):
-                a.update({"label": f"{cmd['source']} session {cmd['session'][:8]}",
-                          "harness": cmd["source"], "placeholder": True})
+    for cmd in cmds:
+        a = agent(cmd["agent"])
+        if a.get("label") is None and cmd["agent"].startswith(("ag-claude-", "ag-codex-", "ag-hylo-", "ag-conjure-")):
+            a.update({"label": f"{cmd['source']} session {cmd['session'][:8]}",
+                      "harness": cmd["source"], "placeholder": True})
     cmds = _merge_logged(cmds, logged)
     for cmd in cmds:
         agent(cmd["agent"])
@@ -595,6 +733,37 @@ def export(
                 a["label"] = aid.lstrip("@")
         elif a.get("label") is None and not any(e.get("id") == aid for e in agent_events):
             a["unregistered"] = True
+
+    # ── what each command names; the two clocks ──
+    _carry_cwd(cmds, sandbox)
+    mentions: Dict[str, Tuple[List[str], Set[str], Optional[str], Set[str], Set[str]]] = {}
+    gaps: List[float] = []
+    if sandbox is not None:
+        for cmd in cmds:
+            if _epoch(cmd.get("ts_start")) is None:
+                continue
+            named, dirs, script, targets = _command_mentions(cmd, res)
+            writes: Set[str] = set()
+            for w in cmd.get("writes") or []:
+                r = res.rel(w, [cmd.get("cwd")])
+                if r:
+                    writes.add(r)
+            mentions[cmd["id"]] = (named, dirs, script, targets, writes)
+            t1 = _epoch(cmd.get("ts_end"))
+            if t1 is not None and cmd.get("ok") is not False:
+                gaps += [sb_files[r]["mtime"] - t1 for r in (writes | targets) if r in sb_files]
+    # File times are the filesystem's and log times the harness's. A run in a
+    # container can have the two apart by a constant; the files the agents
+    # wrote by name measure it, and every comparison below uses file times
+    # moved onto the log's clock.
+    from .importers.common import clock_offset
+    offset, agree = clock_offset(gaps)
+    if offset:
+        warnings.append(f"file times are {abs(offset):.1f} s {'ahead of' if offset > 0 else 'behind'} "
+                        f"the log's clock ({agree} files the agents wrote by name agree; a run in a "
+                        "container): files are matched to calls and commands with that shift")
+    for e in sb_files.values():
+        e["t"] = e["mtime"] - offset
 
     # ── file versions ──
     files_by_id: Dict[str, Dict[str, Any]] = {}
@@ -625,6 +794,8 @@ def export(
                 "version": c.get("version"), "tool": c.get("tool"), "ts_start": c.get("ts_start"),
                 "ts_end": c.get("ts_end"), "ok": c.get("ok", True), "error": c.get("error"),
                 "args": c.get("args"), "result": c.get("result"), "parent": c.get("parent")}
+        if c.get("pending"):
+            node["pending"] = True
         g.add(node)
         if c.get("agent"):
             g.edge("called", str(c["agent"]), cid, ts=c.get("ts_start"))
@@ -637,7 +808,7 @@ def export(
             fid = file_node(path, f.get("sha256"), f.get("bytes"), f.get("mtime"))
             mt = _epoch(f.get("mtime"))
             gen = (mt is not None and t0 is not None and t1 is not None
-                   and t0 - SLACK_BEFORE <= mt <= t1 + SLACK_AFTER)
+                   and t0 - SLACK_BEFORE <= mt - offset <= t1 + SLACK_AFTER)
             if gen:
                 g.edge("generated", cid, fid, basis="recorded")
             else:
@@ -647,27 +818,21 @@ def export(
             warnings.append(f"call {c['id']}: parent {c['parent']} has no entry")
 
     # ── command nodes, named files, scripts ──
-    _carry_cwd(cmds, sandbox)
-    cmd_info: List[Tuple[Dict[str, Any], float, float, Set[str], Set[str]]] = []
+    cmd_info: List[Tuple[Dict[str, Any], float, float, Set[str], Set[str], Set[str]]] = []
     for cmd in cmds:
         node = {k: v for k, v in cmd.items() if k != "kind"}
         node["kind"] = "command"
         g.add(node)
         g.edge("called", cmd["agent"], cmd["id"], ts=cmd.get("ts_start"))
         t0, t1 = _epoch(cmd.get("ts_start")), _epoch(cmd.get("ts_end"))
-        if sandbox is None or t0 is None:
+        if cmd["id"] not in mentions or t0 is None:
             continue
-        named, dirs, script, targets = _command_mentions(cmd, res)
+        named, dirs, script, targets, writes = mentions[cmd["id"]]
         end = t1 if t1 is not None else t0
-        writes = set()
-        for w in cmd.get("writes") or []:
-            r = res.rel(w, [cmd.get("cwd")])
-            if r:
-                writes.add(r)
         unmatched = []
         for rel in named:
             e = sb_files[rel]
-            mt = e["mtime"]
+            mt = e["t"]
             if rel in writes:
                 if t0 - SLACK_BEFORE <= mt <= end + SLACK_AFTER + (30 if t1 is None else 0):
                     fid = sandbox_node(rel)
@@ -677,18 +842,20 @@ def export(
                 continue
             if mt < t0 - SLACK_BEFORE:
                 g.edge("used", cmd["id"], sandbox_node(rel), basis="named", inferred=True)
-            elif mt <= end + SLACK_AFTER:
+            elif mt <= end + SLACK_AFTER and not cmd.get("builtin"):
                 # Named and written in its window: a candidate generator. The
                 # inference below picks among all candidates (two commands
                 # issued together can both name it).
                 sandbox_node(rel)
         if unmatched:
             node["writes_unmatched"] = unmatched
-        if script:
+        if script and not cmd.get("builtin"):
             e = sb_files[script]
             node["script"] = {"path": script, "sha256": e["sha256"], "bytes": e["bytes"],
-                              "changed_since": e["mtime"] > t0 + SLACK_AFTER}
-        cmd_info.append((node, t0, t1 if t1 is not None else t0, dirs, set(named), targets))
+                              "changed_since": e["t"] > t0 + SLACK_AFTER}
+        if not cmd.get("builtin"):
+            # a harness tool that only looks (Read, Grep, Skill) writes nothing
+            cmd_info.append((node, t0, t1 if t1 is not None else t0, dirs, set(named), targets))
 
     # ── inferred generation for sandbox files nothing generated directly ──
     # Candidates: commands whose window holds the file's mtime and that name
@@ -724,6 +891,7 @@ def export(
     max_dur = max((a[1] - a[0] for a in acts), default=0.0)
     gen_by_path: Dict[str, Tuple[str, str]] = {}  # rel -> (generator id, basis)
     cand_by_path: Dict[str, List[str]] = {}
+
     def current_id(rel: str) -> str:
         e = sb_files[rel]
         return file_node_id(e["sha256"], rel, e["bytes"], _iso(e["mtime"]))
@@ -740,7 +908,7 @@ def export(
         for rel, fe in sb_files.items():
             if rel in direct_paths:
                 continue
-            mt = fe["mtime"]
+            mt = fe["t"]
             hi = bisect.bisect_right(starts, mt + SLACK_BEFORE)
             best = None
             window_only = []
@@ -785,10 +953,8 @@ def export(
 
     # ── files.json ──
     edges_to: Dict[str, List[Dict[str, Any]]] = {}
-    edges_from: Dict[str, List[Dict[str, Any]]] = {}
     for e in g.edges:
         edges_to.setdefault(e["to"], []).append(e)
-        edges_from.setdefault(e["from"], []).append(e)
 
     def gens(fid: str) -> List[Dict[str, Any]]:
         return [e for e in edges_to.get(fid, []) if e["kind"] == "generated"]
@@ -823,7 +989,7 @@ def export(
             row["origin"] = "unknown"
             if rel in cand_by_path:
                 row["candidates"] = cand_by_path[rel]
-            if t_trace0 is not None and e["mtime"] < t_trace0:
+            if t_trace0 is not None and e["t"] < t_trace0:
                 row["before_trace"] = True
         if in_graph:
             row["used_by"] = [x["from"] for x in edges_to.get(fid, []) if x["kind"] == "used"]
@@ -852,7 +1018,8 @@ def export(
 
     # ── redaction (paths, the account's names, --redact strings) ──
     if redact:
-        r_pairs, r_words = redaction_rules(sandbox=sandbox, trace_dir=trace_dir, extra=redact_extra)
+        r_pairs, r_words = redaction_rules(sandbox=sandbox, trace_dir=trace_dir, extra=redact_extra,
+                                           aliases=aliases)
         r_pairs = sorted([(a, b) for a, b in r_pairs if a and len(a) > 1], key=lambda p: -len(p[0]))
         red = _redactor(r_pairs, r_words)
     else:
@@ -860,11 +1027,12 @@ def export(
         red = (lambda v: v)
 
     # ── copies ──
-    out.mkdir(parents=True, exist_ok=True)
     copied = 0
     copied_bytes = 0
     skipped_total = 0
-    if sandbox is not None and copy_mode != "none" and copy_limit > 0:
+    if copy_to is not None and sandbox is not None and copy_mode != "none" and copy_limit > 0:
+        out = Path(copy_to)
+        out.mkdir(parents=True, exist_ok=True)
         for row in rows:
             if not row["present"] or row["bytes"] is None or row["bytes"] > copy_limit:
                 continue
@@ -917,13 +1085,17 @@ def export(
     open_agents = [a["id"] for a in agents.values()
                    if a.get("ts_start") and not a.get("ts_end") and not a.get("external")]
     no_result = [c["id"] for c in cmds if c.get("ts_end") is None]
-    if open_agents:
+    pending = [c["id"] for c in calls if c.get("pending")]
+    if open_agents and not live:
         warnings.append(f"{len(open_agents)} agent(s) never ended "
                         f"({', '.join(open_agents[:5])}{'…' if len(open_agents) > 5 else ''}): "
                         "the run was still going, crashed or was killed")
     if no_result:
         warnings.append(f"{len(no_result)} command(s) have no result in their transcript "
                         "(still running when the transcript ends)")
+    if pending:
+        warnings.append(f"{len(pending)} tool call(s) have no result in the log "
+                        "(still running when it was read, or the run ended first)")
 
     # ── assemble ──
     nodes = list(g.nodes.values())
@@ -933,8 +1105,7 @@ def export(
     from . import __version__ as tt_version
     meta = {
         "title": title,
-        "session": (trace_dir.parent.name if trace_dir.name in ("trace", "traces", ".")
-                    else trace_dir.name),
+        "session": session,
         "exported_at": _iso(time.time()),
         "exporter": f"tooltrace {tt_version}",
         "start": _iso(min(stamps)) if stamps else None,
@@ -944,7 +1115,9 @@ def export(
         "counts": {
             "agents": sum(1 for n in nodes if n["kind"] == "agent"),
             "calls": sum(1 for n in nodes if n["kind"] == "call"),
-            "failed_calls": sum(1 for n in nodes if n["kind"] == "call" and not n.get("ok", True)),
+            "failed_calls": sum(1 for n in nodes if n["kind"] == "call" and not n.get("ok", True)
+                                and not n.get("pending")),
+            "pending_calls": len(pending),
             "commands": sum(1 for n in nodes if n["kind"] == "command"),
             "messages": sum(1 for n in nodes if n["kind"] == "message"),
             "file_nodes": len(files_by_id),
@@ -962,30 +1135,17 @@ def export(
                     "hash_limit": hash_limit, "redact": redact,
                     "redacted": (["sandbox path", "trace path", "home directory", "account names"]
                                  + (["--redact strings"] if list(redact_extra) else [])) if redact else []},
-        "complete": not (open_agents or bad_a or bad_c or bad_m),
+        "live": bool(live),
+        "complete": not (open_agents or entries.get("torn")),
         "warnings": [red(w) for w in warnings],
-        "inference": {"slack_before_s": SLACK_BEFORE, "slack_after_s": SLACK_AFTER},
+        "inference": {"slack_before_s": SLACK_BEFORE, "slack_after_s": SLACK_AFTER,
+                      "clock_offset_s": offset},
     }
     nodes = red(nodes)
     rows = [{k: v for k, v in r.items() if v not in (None, [], False) or k in ("present", "sha256", "bytes")}
             for r in red(rows)]
-    trace_doc = {"schema": RECORD_SCHEMA, "meta": meta, "nodes": nodes, "edges": g.edges}
-    files_doc = {"schema": FILES_SCHEMA, "sandbox": meta["sandbox"], "files": rows}
-    prov_doc = to_prov(nodes, g.edges)
-
-    _dump(out / "trace.json", trace_doc)
-    _dump(out / "files.json", files_doc)
-    _dump(out / "prov.json", prov_doc)
-    from .viewer import render
-    html = render(trace_doc, rows)
-    (out / "index.html").write_text(html, encoding="utf-8")
-
-    sizes = {name: (out / name).stat().st_size
-             for name in ("index.html", "trace.json", "prov.json", "files.json")}
-    total = sum(sizes.values()) + copied_bytes
-    return {"out": str(out), "meta": meta, "sizes": sizes, "record_bytes": total,
-            "seconds": round(time.time() - t_begin, 1),
-            "sessions": [(s.source, s.session, getattr(s, "attributed_by", None)) for s in sessions]}
+    return {"trace": {"schema": RECORD_SCHEMA, "meta": meta, "nodes": nodes, "edges": g.edges},
+            "files": rows, "sessions": sessions}
 
 
 def _dump(path: Path, doc: Any) -> None:

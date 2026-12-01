@@ -136,10 +136,14 @@ def collect_files(
     base: Optional[PathLike] = None,
     declared: Optional[Iterable[PathLike]] = None,
     hash_limit: int = DEFAULT_HASH_LIMIT,
+    aliases: Iterable[str] = (),
 ) -> List[Dict[str, Any]]:
     """Regular files named in ``args``, ``result`` and ``declared`` that exist
     now. Relative names resolve against ``base``; a file under ``base`` is
-    recorded relative to it, any other by its absolute path."""
+    recorded relative to it, any other by its absolute path. ``aliases`` are
+    other paths ``base`` was known by when the call ran (a container's mount
+    point): a name under one is read under ``base``."""
+    alias_list = [a.rstrip("/") for a in aliases if a and a.rstrip("/")]
     base_p = Path(base).expanduser() if base else Path.cwd()
     try:
         base_real = os.path.realpath(base_p)
@@ -162,6 +166,10 @@ def collect_files(
         if raw.startswith("file://"):
             raw = raw[len("file://"):]
         p = os.path.expanduser(raw.strip())
+        for a in alias_list:
+            if p == a or p.startswith(a + "/"):
+                p = str(base_p) + p[len(a):]
+                break
         full = p if os.path.isabs(p) else os.path.join(base_p, p)
         try:
             st = os.stat(full)

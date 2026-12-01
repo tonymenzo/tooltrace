@@ -11,31 +11,10 @@
    `tokens: "host"` and the viewer takes them by inheritance; otherwise
    these defaults apply, and a host overrides any with a rule on `.tooltrace`. */
 
-.tooltrace:not(.tt-host-tokens) {
-  --bg: #ffffff;
-  --bg-2: #f6f6f4;
-  --bg-3: #eeeeeb;
-  --fg: #1d2126;
-  --dim: #6b717a;
-  --faint: #d3d6da;
-  --green: #c86400;
-  --green-soft: #c864001f;
-  --green-mid: #a65200;
-  --amber: #b37400;
-  --amber-soft: #b3740020;
-  --red: #c0392b;
-  --red-soft: #c0392b14;
-  --cyan: #2c6a9a;
-  --ok: #2e7d4f;
-  --header: #ffffff;
-  --border: #d3d6da;
-  --border-quiet: #d3d6da;
-  --radius: 9px;
-  --mono: "JetBrains Mono", "SF Mono", "Cascadia Code", Menlo, Consolas, "Liberation Mono", monospace;
-  --fs: 13px;
-  color-scheme: light;
-}
-.tooltrace:not(.tt-host-tokens)[data-theme="dark"] {
+/* Dark is the base, so nothing is light before a choice is read; light is
+   the override. `.tooltrace-page` is the standalone page's body, which takes
+   the same values so the page is dark from its first paint. */
+.tooltrace:not(.tt-host-tokens), .tooltrace-page {
   --bg: #17191c;
   --bg-2: #121416;
   --bg-3: #22262a;
@@ -54,41 +33,68 @@
   --header: #17191c;
   --border: #383d43;
   --border-quiet: #383d43;
+  --radius: 9px;
+  --mono: "JetBrains Mono", "SF Mono", "Cascadia Code", Menlo, Consolas, "Liberation Mono", monospace;
+  --fs: 13px;
   color-scheme: dark;
 }
-@media (prefers-color-scheme: dark) {
-  .tooltrace:not(.tt-host-tokens)[data-theme="auto"] {
-    --bg: #17191c;
-    --bg-2: #121416;
-    --bg-3: #22262a;
-    --fg: #e5e6e8;
-    --dim: #959ba3;
-    --faint: #383d43;
-    --green: #de8028;
-    --green-soft: #de802830;
-    --green-mid: #e89a52;
-    --amber: #e0a030;
-    --amber-soft: #e0a03026;
-    --red: #ef6b5b;
-    --red-soft: #ef6b5b17;
-    --cyan: #6aa6d6;
-    --ok: #62b583;
-    --header: #17191c;
-    --border: #383d43;
-    --border-quiet: #383d43;
-    color-scheme: dark;
+.tooltrace:not(.tt-host-tokens)[data-theme="light"], .tooltrace-page[data-theme="light"] {
+  --bg: #ffffff;
+  --bg-2: #f6f6f4;
+  --bg-3: #eeeeeb;
+  --fg: #1d2126;
+  --dim: #6b717a;
+  --faint: #d3d6da;
+  --green: #c86400;
+  --green-soft: #c864001f;
+  --green-mid: #a65200;
+  --amber: #b37400;
+  --amber-soft: #b3740020;
+  --red: #c0392b;
+  --red-soft: #c0392b14;
+  --cyan: #2c6a9a;
+  --ok: #2e7d4f;
+  --header: #ffffff;
+  --border: #d3d6da;
+  --border-quiet: #d3d6da;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: light) {
+  .tooltrace:not(.tt-host-tokens)[data-theme="auto"], .tooltrace-page[data-theme="auto"] {
+    --bg: #ffffff;
+    --bg-2: #f6f6f4;
+    --bg-3: #eeeeeb;
+    --fg: #1d2126;
+    --dim: #6b717a;
+    --faint: #d3d6da;
+    --green: #c86400;
+    --green-soft: #c864001f;
+    --green-mid: #a65200;
+    --amber: #b37400;
+    --amber-soft: #b3740020;
+    --red: #c0392b;
+    --red-soft: #c0392b14;
+    --cyan: #2c6a9a;
+    --ok: #2e7d4f;
+    --header: #ffffff;
+    --border: #d3d6da;
+    --border-quiet: #d3d6da;
+    color-scheme: light;
   }
 }
 
-/* What the viewer derives from the tokens. `--tool` (the tool call's frame)
-   and `--ok` are the viewer's own and fall back to the accent. */
+/* What the viewer derives from the tokens. `--tool` (the tool call's frame),
+   `--msg` (everything that stands for a message: the graph's arcs, their
+   arrowheads and counts, the message cards, the timeline's marks) and `--ok`
+   are the viewer's own and fall back to the accent. */
 .tooltrace {
   --tt-tool: var(--tool, var(--green));
   --tt-tool-ink: var(--tool-ink, var(--green-mid, var(--green)));
   --tt-tool-soft: color-mix(in srgb, var(--tt-tool) 8%, transparent);
   --tt-focus: var(--green-soft, color-mix(in srgb, var(--green) 20%, transparent));
-  --tt-msg: var(--cyan);
-  --tt-msg-soft: color-mix(in srgb, var(--cyan) 8%, transparent);
+  --tt-msg: var(--msg, var(--green));
+  --tt-msg-soft: color-mix(in srgb, var(--tt-msg) 8%, transparent);
+  --tt-link: var(--cyan);
   --tt-ok: var(--ok, var(--green-mid, var(--green)));
   --tt-bad-soft: var(--red-soft, color-mix(in srgb, var(--red) 8%, transparent));
   --tt-warn-soft: var(--amber-soft, color-mix(in srgb, var(--amber) 14%, transparent));
@@ -114,7 +120,7 @@
   container: tooltrace / inline-size;
   -webkit-text-size-adjust: 100%; -webkit-font-smoothing: antialiased;
 }
-.tooltrace-page { margin: 0; }
+.tooltrace-page { margin: 0; background: var(--bg-2); }
 .tooltrace-page > [data-tooltrace-standalone] { height: 100vh; height: 100dvh; }
 .tooltrace *, .tooltrace *::before, .tooltrace *::after { box-sizing: border-box; }
 .tooltrace [hidden] { display: none !important; }
@@ -187,9 +193,9 @@
 .tooltrace .tt-toggle.on .tt-switch::after { left: 12px; background: var(--tt-tool); }
 .tooltrace .tt-swatch { display: inline-block; width: 16px; height: 0; border-top: 2px solid var(--faint); }
 .tooltrace .tt-swatch.tt-sw-msg { border-top-color: var(--tt-msg); opacity: .7; }
-.tooltrace .tt-link { color: var(--tt-msg); }
+.tooltrace .tt-link { color: var(--tt-link); }
 .tooltrace .tt-link:hover { text-decoration: underline; }
-.tooltrace .tt-more-link { color: var(--tt-msg); font-size: var(--tt-fs-xs); }
+.tooltrace .tt-more-link { color: var(--tt-link); font-size: var(--tt-fs-xs); }
 .tooltrace .tt-more-link:hover { text-decoration: underline; }
 .tooltrace .tt-lbl, .tooltrace .tt-count { color: var(--dim); font-size: var(--tt-fs-xs); white-space: nowrap; flex: none; font-variant-numeric: tabular-nums; }
 .tooltrace .tt-tag { display: inline-block; border: 1px solid var(--faint); border-radius: var(--tt-r-s); padding: 0 6px; font-size: var(--tt-fs-xxs); line-height: 16px; color: var(--dim); white-space: nowrap; font-weight: 400; }
@@ -244,7 +250,7 @@
 .tooltrace .tt-solo .tt-graph-pane { flex: 1 1 auto; border-right: 0; }
 .tooltrace .tt-solo .tt-seq-pane { display: none; }
 .tooltrace .tt-canvas { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; cursor: grab; touch-action: none;
-  background: radial-gradient(circle, var(--faint) 1px, transparent 1.2px) 0 0 / 18px 18px, var(--bg-2); }
+  background: var(--bg-2); }
 .tooltrace .tt-canvas:focus-visible { outline-offset: -2px; }
 .tooltrace .tt-canvas.tt-drag { cursor: grabbing; }
 .tooltrace .tt-world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
@@ -253,7 +259,7 @@
 /* edges: hylo's weight, with rounded corners */
 .tooltrace .tt-e-tree { fill: none; stroke: var(--faint); stroke-width: 1.3; }
 .tooltrace .tt-e-tree.tt-e-user { stroke-dasharray: 4 3; }
-.tooltrace .tt-e-msg { fill: none; stroke: var(--tt-msg); opacity: .6; pointer-events: stroke; }
+.tooltrace .tt-e-msg { fill: none; stroke: var(--tt-msg); opacity: .75; pointer-events: stroke; }
 .tooltrace .tt-arrow { fill: var(--tt-msg); }
 .tooltrace .tt-e-badge rect { fill: var(--bg); stroke: var(--tt-card); }
 .tooltrace .tt-e-badge text { fill: var(--tt-msg); font: var(--tt-fs-xxs) var(--mono); }
@@ -264,7 +270,7 @@
 }
 .tooltrace .tt-acard:hover, .tooltrace .tt-acard:focus-visible { border-color: var(--tt-tool); }
 .tooltrace .tt-acard.sel { border-color: var(--fg); outline: 1px solid var(--fg); outline-offset: 0; }
-.tooltrace .tt-acard.tt-ext { border-style: dashed; background: var(--bg-2); border-color: var(--tt-msg); }
+.tooltrace .tt-acard.tt-ext { border-style: dashed; background: var(--bg-2); border-color: var(--dim); }
 .tooltrace .tt-acard.tt-open { border-color: var(--amber); }
 .tooltrace .tt-a-top { display: flex; align-items: center; gap: 7px; min-width: 0; }
 .tooltrace .tt-a-name { font-weight: 700; font-size: var(--tt-fs-s); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
@@ -340,7 +346,7 @@
 .tooltrace .tt-fail > .tt-box-meta .tt-state { color: var(--red); }
 .tooltrace .tt-pending > .tt-box-meta .tt-state { color: var(--amber); }
 .tooltrace .tt-id { color: var(--tt-pale); font-size: var(--tt-fs-xs); border-radius: var(--tt-r-s); padding: 0 3px; }
-.tooltrace .tt-id:hover { color: var(--tt-msg); }
+.tooltrace .tt-id:hover { color: var(--tt-link); }
 .tooltrace .tt-box-body { margin-top: 3px; min-width: 0; }
 .tooltrace .tt-row { display: grid; grid-template-columns: 7ch minmax(0, 1fr); gap: 10px; font-size: var(--tt-fs-s); margin-top: 2px; }
 .tooltrace .tt-k { color: var(--tt-pale); white-space: nowrap; }
@@ -362,7 +368,7 @@
 .tooltrace .tt-pre.tt-bad { color: var(--red); }
 .tooltrace .tt-code.tt-clipped .tt-pre { -webkit-mask-image: linear-gradient(to bottom, #000 70%, transparent); mask-image: linear-gradient(to bottom, #000 70%, transparent); }
 .tooltrace .tt-more { display: block; width: 100%; text-align: center; border-top: 1px solid var(--tt-rule); background: var(--bg-3); color: var(--dim); font-size: var(--tt-fs-xs); padding: 2px 0; }
-.tooltrace .tt-more:hover { color: var(--tt-msg); }
+.tooltrace .tt-more:hover { color: var(--tt-link); }
 .tooltrace .tt-more:focus-visible { outline-offset: -2px; }
 .tooltrace .tt-hash { display: block; margin-top: 3px; color: var(--tt-pale); font-size: var(--tt-fs-xs); overflow-wrap: anywhere; }
 .tooltrace .tt-hash:hover { color: var(--fg); }
@@ -373,7 +379,7 @@
 /* files of a call: one row each, opening to the whole entry */
 .tooltrace .tt-files { font-size: var(--tt-fs-s); min-width: 0; }
 .tooltrace .tt-file { display: grid; grid-template-columns: 4ch minmax(0, 1fr) 9ch auto; gap: 10px; align-items: baseline; width: 100%; padding: 2px 0; border-bottom: 1px dotted var(--tt-rule); }
-.tooltrace .tt-file:hover .tt-fbase { color: var(--tt-msg); text-decoration: underline; }
+.tooltrace .tt-file:hover .tt-fbase { color: var(--tt-link); text-decoration: underline; }
 .tooltrace .tt-file:last-child { border-bottom: 0; }
 .tooltrace .tt-io { color: var(--tt-pale); font-size: var(--tt-fs-xs); }
 .tooltrace .tt-out .tt-io { color: var(--tt-tool-ink); }
@@ -392,7 +398,7 @@
 .tooltrace .tt-chips + .tt-chips { margin-top: 5px; }
 .tooltrace .tt-chips-h { color: var(--dim); font-size: var(--tt-fs-xs); margin-right: 3px; white-space: nowrap; }
 .tooltrace .tt-chip { display: inline-flex; align-items: baseline; gap: 6px; max-width: 100%; border: 1px solid var(--faint); border-radius: var(--tt-r); padding: 0 8px; font-size: var(--tt-fs-xs); line-height: 18px; white-space: nowrap; background: var(--bg); }
-.tooltrace .tt-chip:hover { border-color: var(--tt-msg); color: var(--tt-msg); }
+.tooltrace .tt-chip:hover { border-color: var(--tt-link); color: var(--tt-link); }
 
 /* ── messages ───────────────────────────────────────────────────────── */
 .tooltrace .tt-msg { margin: 14px 0; padding: 9px 14px; border-left: 3px solid var(--tt-msg); background: var(--tt-msg-soft); border-radius: 0 var(--tt-r-s) var(--tt-r-s) 0; min-width: 0; content-visibility: auto; contain-intrinsic-size: auto 72px; }
@@ -418,7 +424,8 @@
 .tooltrace .tt-pcard.tt-p-call::before { background: var(--tt-tool); }
 .tooltrace .tt-pcard.tt-p-command::before { background: var(--dim); }
 .tooltrace .tt-pcard.tt-p-file::before { background: var(--tt-ink-2); }
-.tooltrace .tt-pcard.tt-p-message::before, .tooltrace .tt-pcard.tt-p-agent::before { background: var(--tt-msg); }
+.tooltrace .tt-pcard.tt-p-message::before { background: var(--tt-msg); }
+.tooltrace .tt-pcard.tt-p-agent::before { background: var(--dim); }
 .tooltrace .tt-pcard.tt-fail::before { background: var(--red); }
 .tooltrace .tt-pcard:hover { border-color: var(--tt-tool); }
 .tooltrace .tt-pcard.sel { border-color: var(--fg); outline: 1px solid var(--fg); outline-offset: 0; }

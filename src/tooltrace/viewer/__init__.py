@@ -42,6 +42,7 @@ _PAGE = """<!doctype html>
 </style>
 </head>
 <body class="tooltrace-page">
+<script>try {{ if (localStorage.getItem("tooltrace-theme") === "light") document.body.dataset.theme = "light"; }} catch (_) {{}}</script>
 <div id="{root}" data-tooltrace-standalone></div>
 <script type="application/json" id="{data_id}">{data}</script>
 <script>
@@ -99,7 +100,9 @@ def embed_json(obj: Any) -> str:
 
 
 def render(trace_doc: Dict[str, Any], file_rows: List[Dict[str, Any]]) -> str:
-    """The standalone page: the stylesheet, the data and the script inlined."""
+    """The standalone page: the stylesheet, the data and the script inlined.
+    It is dark from its first paint; a reader's remembered choice of light is
+    put on the body by a one-line script before anything is drawn."""
     d = data(trace_doc, file_rows)
     meta = d["meta"]
     title = _html.escape(str(meta.get("title") or meta.get("session") or "trace"))

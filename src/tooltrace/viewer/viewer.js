@@ -49,7 +49,7 @@ function num(n) { return Number(n || 0).toLocaleString("en-US"); }
 function plural(n, w) { return `${num(n)} ${w}${n === 1 ? "" : "s"}`; }
 function fmtBytes(b) { if (b == null) return "—"; const u = ["B", "kB", "MB", "GB", "TB"]; let i = 0, v = b; while (v >= 1000 && i < 4) { v /= 1000; i++; } return (i ? v.toFixed(v < 10 ? 1 : 0) : v) + " " + u[i]; }
 function fmtDur(x) { if (x == null || isNaN(x)) return ""; if (x < 1) return Math.round(x * 1000) + " ms"; if (x < 60) return x.toFixed(x < 10 ? 1 : 0) + " s"; const m = Math.floor(x / 60), r = Math.round(x % 60); if (m < 60) return m + " min " + String(r).padStart(2, "0") + " s"; return Math.floor(m / 60) + " h " + String(m % 60).padStart(2, "0") + " min"; }
-function fmtShort(x) { if (x < 60) return Math.round(x) + " s"; const m = Math.round(x / 60); return m < 60 ? m + " min" : Math.floor(m / 60) + " h " + String(m % 60).padStart(2, "0"); }
+function fmtShort(x) { if (x < 60) return Math.round(x) + " s"; const m = Math.floor(x / 60); return m < 60 ? m + " min" : Math.floor(m / 60) + " h " + String(m % 60).padStart(2, "0"); }
 function fmtOffset(d) { d = Math.max(0, d); const hh = Math.floor(d / 3600), mm = Math.floor(d % 3600 / 60), ss = Math.floor(d % 60); return "+" + (hh ? hh + ":" + String(mm).padStart(2, "0") : mm) + ":" + String(ss).padStart(2, "0"); }
 function fmtAbs(t) { return t == null ? "" : new Date(t * 1000).toISOString().replace("T", " ").replace(/\.\d+Z$/, " UTC"); }
 function fmtClock(t) { return t == null ? "" : new Date(t * 1000).toISOString().slice(11, 19) + " UTC"; }
@@ -75,8 +75,8 @@ function mount(el, source, options) {
     element: root,
     /** Open a node: c-…, cmd-…, ag-…, m-…, f-<sha256 prefix>, or a tab's name. False when the trace has none. */
     open(id) { return inst ? inst.go(String(id || "").replace(/^#/, ""), { silent: true }) : false; },
-    /** "light" (the default), "dark", or "auto" (follow the system). */
-    setTheme(t) { if (t === "dark" || t === "auto") root.dataset.theme = t; else delete root.dataset.theme; if (inst) inst.themeChanged(); },
+    /** "dark" (the default), "light", or "auto" (follow the system). */
+    setTheme(t) { if (t === "light" || t === "auto") root.dataset.theme = t; else delete root.dataset.theme; if (inst) inst.themeChanged(); },
     /** Show other data (a session still running), keeping the tab, the agent and what is open. */
     setData(data) { if (dead) return; if (inst) inst.dispose(); inst = create(root, data || {}, options, state, ac.signal); },
     /** Remove the viewer and every listener it added. */
@@ -300,7 +300,8 @@ function create(root, D, O, S, mountSignal) {
 
   function toggleTheme() {
     const dark = getComputedStyle(root).colorScheme === "dark";
-    if (dark) delete root.dataset.theme; else root.dataset.theme = "dark";
+    if (dark) root.dataset.theme = "light"; else delete root.dataset.theme;
+    if (O.page) { if (dark) document.body.dataset.theme = "light"; else delete document.body.dataset.theme; }
     try { localStorage.setItem("tooltrace-theme", dark ? "light" : "dark"); } catch (_) { /* no storage from file:// in some browsers */ }
     themeChanged();
   }

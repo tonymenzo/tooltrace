@@ -59,25 +59,44 @@ def test_assets_are_the_two_files():
 
 def test_tokens_carry_hylos_names_with_tooltraces_own_defaults():
     """The names are hylo's, so a host recolours both with one stylesheet; the
-    default values are tooltrace's own: a light page with an orange accent,
-    and its dark variant on request or with the system when asked to follow."""
+    default values are tooltrace's own. Dark is the base, declared with no
+    attribute, so nothing is light before a choice is read; light is the
+    override, on request or with the system when asked to follow."""
     blocks = [(s, b, at) for s, b, at in _rules(CSS) if "--bg:" in b]
     assert [s for s, _b, _a in blocks] == [
-        ".tooltrace:not(.tt-host-tokens)", '.tooltrace:not(.tt-host-tokens)[data-theme="dark"]',
-        '.tooltrace:not(.tt-host-tokens)[data-theme="auto"]']
-    assert blocks[2][2] == ["@media (prefers-color-scheme: dark)"]
-    light = dict(re.findall(r"(--[\w-]+):\s*([^;]+);", blocks[0][1]))
+        ".tooltrace:not(.tt-host-tokens), .tooltrace-page",
+        '.tooltrace:not(.tt-host-tokens)[data-theme="light"], .tooltrace-page[data-theme="light"]',
+        '.tooltrace:not(.tt-host-tokens)[data-theme="auto"], .tooltrace-page[data-theme="auto"]']
+    assert blocks[2][2] == ["@media (prefers-color-scheme: light)"]
+    dark = dict(re.findall(r"(--[\w-]+):\s*([^;]+);", blocks[0][1]))
     for t in TOKENS:
-        assert t in light, t
-    assert light["--bg"] == "#ffffff" and light["--green"] == "#c86400" and light["--fg"] == "#1d2126"
+        assert t in dark, t
+    assert dark["--bg"] == "#17191c" and dark["--green"] == "#de8028" and dark["--fg"] == "#e5e6e8"
     # the font and the corner radius are hylo's
-    assert light["--radius"] == "9px" and light["--fs"] == "13px" and light["--mono"].startswith('"JetBrains Mono", "SF Mono"')
-    assert "color-scheme: light" in blocks[0][1] and "color-scheme: dark" in blocks[1][1]
-    dark = dict(re.findall(r"(--[\w-]+):\s*([^;]+);", blocks[1][1]))
-    assert dark == dict(re.findall(r"(--[\w-]+):\s*([^;]+);", blocks[2][1]))
-    assert dark["--bg"] == "#17191c" and dark["--green"] == "#de8028"
+    assert dark["--radius"] == "9px" and dark["--fs"] == "13px" and dark["--mono"].startswith('"JetBrains Mono", "SF Mono"')
+    assert "color-scheme: dark" in blocks[0][1] and "color-scheme: light" in blocks[1][1]
+    light = dict(re.findall(r"(--[\w-]+):\s*([^;]+);", blocks[1][1]))
+    assert light == dict(re.findall(r"(--[\w-]+):\s*([^;]+);", blocks[2][1]))
+    assert light["--bg"] == "#ffffff" and light["--green"] == "#c86400"
     # with the host's tokens the viewer declares none of them
     assert all(":not(.tt-host-tokens)" in s for s, _b, _a in blocks)
+
+
+def test_messages_are_one_colour_with_a_token_of_their_own():
+    """Arcs, arrowheads, counts, message cards and the timeline's marks take
+    `--msg`, which is the accent unless a host sets it; the hierarchy stays neutral."""
+    rules = {}
+    for sel, body, _at in _rules(CSS):
+        rules[sel] = rules.get(sel, "") + body
+    assert "--tt-msg: var(--msg, var(--green));" in rules[".tooltrace"]
+    for sel in (".tooltrace .tt-e-msg", ".tooltrace .tt-arrow", ".tooltrace .tt-e-badge text", ".tooltrace .tt-a-badge",
+                ".tooltrace .tt-swatch.tt-sw-msg", ".tooltrace .tt-msg", ".tooltrace .tt-msg-kind",
+                ".tooltrace .tt-tl .tt-m-msg", ".tooltrace .tt-tl .tt-m-dot", ".tooltrace .tt-pcard.tt-p-message::before"):
+        assert "var(--tt-msg)" in rules[sel], sel
+    assert "var(--tt-msg)" not in rules[".tooltrace .tt-e-tree"] and "var(--faint)" in rules[".tooltrace .tt-e-tree"]
+    assert "--cyan" not in "".join(b for s, b in rules.items() if "msg" in s)
+    # the graph sits on a plain surface
+    assert "gradient" not in rules[".tooltrace .tt-canvas"] and "background: var(--bg-2)" in rules[".tooltrace .tt-canvas"]
 
 
 def test_the_graph_is_drawn_with_tokens():
@@ -139,7 +158,8 @@ def test_standalone_page_is_made_of_the_same_two_files(tmp_path):
     export(FIX / "trace", out)
     html = (out / "index.html").read_text(encoding="utf-8")
     assert CSS in html and JS.replace("</script", "<\\/script") in html
-    assert html.count("<script") == 2 and html.count("<style") == 1
+    assert html.count("<script") == 3 and html.count("<style") == 1   # the theme line, the data, the viewer
+    assert html.index("<body") < html.index('getItem("tooltrace-theme")') < html.index('<div id="tooltrace-root"')   # before anything is drawn
     assert not re.search(r"\son\w+=\"", html.split("<script")[0])
 
 

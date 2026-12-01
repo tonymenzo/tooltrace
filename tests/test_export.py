@@ -473,6 +473,7 @@ def test_viewer_js_parses(run, tmp_path):
     out, _ = _export(run, tmp_path)
     html = (out / "index.html").read_text(encoding="utf-8")
     js = html.rsplit("<script>", 1)[1].rsplit("</script>", 1)[0]
+    assert "TooltraceViewer" in js
     p = tmp_path / "v.js"
     p.write_text(js)
     res = subprocess.run([node, "--check", str(p)], capture_output=True, text=True)

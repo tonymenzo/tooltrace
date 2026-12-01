@@ -327,8 +327,8 @@ laid out; it filters by text, kind (tool calls, shell, harness, messages),
 tool and failure. Other views: **Provenance** (from a file, call or command,
 its inputs to a chosen number of steps and what used it; dashed links are
 inferred), **Timeline** (a lane per agent), **Files** (every file, with
-origin, generator and copy; only the rows on screen are in the page). Light
-by default, dark on the toggle. `--title` names the run.
+origin, generator and copy; only the rows on screen are in the page). Dark
+by default, light on the toggle, which is remembered. `--title` names the run.
 
 Anchors open the viewer at a node: `index.html#c-<id>` and `#cmd-<id>` open the
 agent with that box expanded, scrolled into view and outlined; `#ag-<id>`

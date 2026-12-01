@@ -54,8 +54,9 @@ to its inputs, lay the run out on a timeline, and list every file with its
 origin. `index.html#c-<id>` opens a call directly, so a note can link its
 citations to the run. Keys `1` to `4` switch views and `/` goes to the search.
 
-Light by default, dark on the toggle. The typeface and the shapes of the
-boxes, graph cards and edges are hylo's; every colour, font and radius is a
+Dark by default, light on the toggle (the choice is remembered). The accent
+is orange: the tool-call frames, and everything that stands for a message.
+The typeface and the shapes of the boxes, graph cards and edges are hylo's; every colour, font and radius is a
 CSS variable with hylo's name, so a host recolours the viewer.
 
 ## In another application

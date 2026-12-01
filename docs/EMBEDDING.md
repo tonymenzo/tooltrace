@@ -54,7 +54,7 @@ credentials) and `handle.ready` is a promise that resolves to the handle.
 | option | default | |
 |---|---|---|
 | `tokens` | `"own"` | `"host"`: declare no colours, fonts or radius; take hylo's tokens from the page by inheritance |
-| `theme` | `"light"` | `"light"`, `"dark"`, or `"auto"` to follow the system (with `tokens: "own"`) |
+| `theme` | `"dark"` | `"dark"`, `"light"`, or `"auto"` to follow the system (with `tokens: "own"`) |
 | `hash` | `false` | read `location.hash` on mount and on `hashchange`, and write it on navigation |
 | `open` | none | a node to open on mount |
 | `onNavigate(id, {tab, kind})` | none | called when the reader moves: `id` is the node (`c-…`, `cmd-…`, `ag-…`, `m-…`, `f-<12 hex>`) or null, `tab` one of `agents`, `prov`, `timeline`, `files`. Not called for `handle.open` |
@@ -68,7 +68,7 @@ credentials) and `handle.ready` is a promise that resolves to the handle.
 | handle | |
 |---|---|
 | `open(id)` | open a node or a tab by name; false when the trace has none. An `f-` id may be any sha256 prefix of 4 or more digits |
-| `setTheme("light" \| "dark" \| "auto")` | with `tokens: "own"`; a host with its own tokens switches them itself |
+| `setTheme("dark" \| "light" \| "auto")` | with `tokens: "own"`; a host with its own tokens switches them itself |
 | `setData(data)` | show other data (a running session), keeping the tab, the agent, what is open and the scroll position |
 | `destroy()` | remove the viewer's element and every listener and observer it added |
 | `element`, `ready` | the root element; a promise for `{url}` |
@@ -92,32 +92,39 @@ credentials) and `handle.ready` is a promise that resolves to the handle.
 
 ## Recolouring
 
-The design is tooltrace's own (a light page, an orange accent, a dark
+The design is tooltrace's own (a dark page, an orange accent, a light
 variant); the typeface, type scale and the shapes of boxes, graph cards and
 edges are hylo's. Every colour, font and radius is a CSS custom property
 with hylo's name, so one set of variables recolours both: `--bg`, `--bg-2`,
 `--bg-3`, `--fg`, `--dim`, `--faint`, `--green` (the accent, whatever its
 colour: orange by default), `--green-soft`, `--green-mid`, `--amber`,
-`--amber-soft`, `--red`, `--red-soft`, `--cyan` (messages and links),
+`--amber-soft`, `--red`, `--red-soft`, `--cyan` (links),
 `--header`, `--border`, `--border-quiet` (card borders), `--radius`,
-`--mono`, `--fs`. Two more are the viewer's and optional: `--tool` (the tool
-call's frame; falls back to the accent) and `--ok` (falls back to
-`--green-mid`). The graph's lines, arcs and arrowheads use them too.
+`--mono`, `--fs`. Three more are the viewer's and optional: `--tool` (the
+tool call's frame), `--msg` (everything that stands for a message: the
+graph's arcs, arrowheads and count pills, a card's message counter, the
+message cards in an agent's work, the timeline's message marks), both
+falling back to the accent, and `--ok` (falls back to `--green-mid`). The
+hierarchy lines are `--faint` and a selected card's outline is `--fg`, so
+neither is mistaken for a message.
 
 - With `tokens: "own"` (the default, and the standalone page) the viewer
-  declares tooltrace's light values, and the dark ones under
-  `[data-theme="dark"]` (or a dark system with `theme: "auto"`). Override any
-  of them on the root:
+  declares tooltrace's dark values with no attribute, so nothing is light
+  before a choice is read, and the light ones under `[data-theme="light"]`
+  (or a light system with `theme: "auto"`). The standalone page is dark from
+  its first paint and puts a remembered choice of light on the body before
+  anything is drawn. Override any token on the root:
 
 ```css
-.tooltrace.tooltrace { --green: #1a7f37; --tool: #c86400; }
+.tooltrace.tooltrace { --green: #1a7f37; --tool: #c86400; --msg: #6aa6d6; }
 ```
 
 - With `tokens: "host"` the viewer declares none of them. A page that
   defines them on `:root` (hylo, or a skin of hylo) recolours the viewer and
   itself with one stylesheet, and its own light/dark switch carries through:
-  under hylo's tokens the accent and the tool frames are green, under a
-  white-on-black skin they are white.
+  under hylo's tokens the accent, the tool frames and the messages are green,
+  under a white-on-black skin they are white, unless the host sets `--tool`
+  or `--msg`.
 
 ## How it was checked
 

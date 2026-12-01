@@ -170,7 +170,8 @@ function create(root, D, O, S, mountSignal) {
   const $ = {};
   const uid = "tt" + Math.random().toString(36).slice(2, 8);   // SVG markers are referenced by id
   const title = O.title || META.title || META.session || "trace";
-  const TABS = [["agents", "Agents"], ["prov", "Provenance"], ["timeline", "Timeline"], ["files", "Files"]];
+  // The top bar's tabs are lowercase, as in hylo's; titles inside a view are capitalised.
+  const TABS = [["agents", "agents"], ["prov", "provenance"], ["timeline", "timeline"], ["files", "files"]];
   $.tabs = h("nav", { class: "tt-tabs", role: "tablist", "aria-label": "View" }, TABS.map(([k, t], i) =>
     h("button", { type: "button", role: "tab", "data-tab": k, title: `${t} (${i + 1})`, text: t, onclick: () => setTab(k) })));
   $.stats = h("span", { class: "tt-stats" });

@@ -519,6 +519,8 @@
   .tooltrace .tt-file .tt-fhash { display: none; }
 }
 @container tooltrace (max-width: 460px) {
+  /* the views and the run's buttons no longer fit on one line: two lines, not one over the other */
+  .tooltrace .tt-top, .tooltrace.tt-subbar .tt-top { height: auto; min-height: 36px; flex-wrap: wrap; row-gap: 2px; padding-top: 5px; padding-bottom: 5px; }
   .tooltrace .tt-wordmark { display: none; }
   .tooltrace .tt-box-kit { display: none; }
   .tooltrace .tt-box-title { max-width: calc(100% - 20px); }

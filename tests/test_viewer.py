@@ -159,6 +159,9 @@ def test_a_host_opens_a_tool_use_by_the_harness_id_and_puts_the_bar_under_its_ow
     # bar: "sub" is one class on the root and rules under it, nothing else
     assert 'options.bar === "sub" ? " tt-subbar"' in JS
     assert re.search(r"\.tooltrace\.tt-subbar \.tt-top \{[^}]*background: transparent", CSS)
+    # in a container too narrow for the views beside the run's buttons, the bar wraps
+    narrow = CSS.split("@container tooltrace (max-width: 460px) {", 1)[1].split("\n}", 1)[0]
+    assert re.search(r"\.tt-top \{[^}]*flex-wrap: wrap", narrow)
 
 
 def test_standalone_page_is_made_of_the_same_two_files(tmp_path):

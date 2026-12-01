@@ -72,7 +72,8 @@ def test_import_conjure(session, tmp_path):
     assert ok(problems), problems
     calls = [json.loads(l) for l in (out / "calls.jsonl").read_text().splitlines()]
     c = calls[0]
-    assert c["id"] == "c-" + hashlib.sha256(b"item_1").hexdigest()[:10]
+    # a Codex item id is only unique within its agent, so the id is qualified by it
+    assert c["id"] == "c-" + hashlib.sha256(b"ag-kid00000001:item_1").hexdigest()[:10]
     assert c["agent"] == "ag-kid00000001" and c["tool"] == "PythiaFromRunCard" and c["version"] == "3.14.1"
     assert c["args"]["api_key"] == "***REDACTED***"
     assert {f["path"] for f in c["files"]} == {"cards/run.cmnd", "out/events.json"}

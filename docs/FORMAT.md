@@ -68,13 +68,18 @@ All keys required.
   credential) replaced by `***REDACTED***`; strings over 16 kB cut.
 - `ok`: false on any failure, with the message in `error`.
 - `result`: sha256 of the full text the tool returned, and its first 2048
-  characters.
+  characters. Optional `chars`: the length of the full text, so a reader can
+  say how much the head leaves out (`tooltrace import` writes it).
 - `files`: regular files named in the arguments or the result (or declared by
   the toolkit) that existed when the call ended: `path` relative to the
   toolkit's base directory (the sandbox) when under it, else absolute; `bytes`;
   `mtime`; `sha256`, null when larger than the writer's hash limit.
 - `parent`: null, or the id of the call on whose behalf this one ran (a job's
   inner call names its `SubmitJob`).
+- Optional `pending: true`: the log had the request and no result (the call
+  was still running when it was read, or the run ended first). Such an entry
+  has `ok: false`, an `error` saying so, and `ts_end` equal to `ts_start`;
+  readers show it as unfinished, not failed.
 
 ### `messages.jsonl` (optional; written by harnesses)
 
@@ -90,7 +95,10 @@ All keys required.
 
 `event`, `ts`, `from` and `to` are required; `spawn` also requires `label`,
 `role_prompt` and `initial_message`, `send` requires `body`. Senders that are
-not agents start with `@`.
+not agents start with `@`. A `spawn` may carry `sandbox_dir`, the agent's
+working directory as it saw it: when that is not where the sandbox is at
+export (a run in a container, mounted at `/work/workspace`), export reads
+paths under it as paths in the sandbox and redacts it as the sandbox.
 
 ### `commands.jsonl` (optional; written by harnesses)
 
@@ -125,8 +133,12 @@ run's commands.
   spawn message holding the brief), `terminated`.
 - `call`, `c-…`: the `calls.jsonl` entry (agent, toolkit, version, tool, args,
   ok, error, result head and hash, parent).
+- `call` nodes may carry `pending` (above); `result` may carry `chars`.
 - `command`, `cmd-<10 hex>`: a shell command or file-writing tool use from a
-  transcript. The id is the sha256 of the harness's tool-use id, so it is stable
+  transcript, or another tool of the harness (`builtin: true`: Read, Grep,
+  Skill, ToolSearch; `rejected: true` for a toolkit tool the harness refused
+  before the toolkit ran, which is therefore no call). A `builtin` command
+  can use files and never generates them. The id is the sha256 of the harness's tool-use id, so it is stable
   across exports. Command text, agent, source reader(s), cwd, times, ok, exit
   code, output head and hash, `script` (the first named script file with its
   hash at export), `writes` for Write/Edit/apply_patch.
@@ -180,6 +192,19 @@ nodes and at most `--copy-limit` bytes; `--copy all` copies every sandbox file
 under the limit. Copying stops at `--copy-total`. Larger files are listed with
 their hash, so the record verifies them without containing them.
 
+**Clocks**: file times are the filesystem's and entry times the harness's. In
+a run in a container the two can differ by a constant. Export measures it
+from the files commands wrote by name (`mtime` minus the time the write
+returned; the tightest group within 1.5 s, when it holds at least two writes
+and at least half of them, and is a second or more), compares every file
+time with that shift, records it as `meta.inference.clock_offset_s` and says
+so in `meta.warnings`. Recorded `mtime` values are left as the filesystem
+gave them.
+
+**Meta**: beside the counts (`pending_calls` among them), `live` is true when
+the record was built from a run still going, and `complete` is false when an
+agent has no end or a line was torn.
+
 **Redaction** (default): in every node, row and copied text file, the
 sandbox's absolute path becomes `<sandbox>`, the trace directory's `<trace>`,
 the home directory `~`, and the account's names (the login name, the home
@@ -227,42 +252,82 @@ Inferred edges carry `tb:inferred` and `tb:basis`.
 A session nothing attributes gets a placeholder agent `ag-<reader>-<session>`
 and a note. The same tool use seen by two readers (hylo and Claude Code
 share `toolu_…` ids) is merged; for a Codex agent, the rollout's commands
-replace hylo's per-turn view.
+replace hylo's per-turn view. Codex item ids (`item_5`) repeat across turns
+and agents, so a reader qualifies them (`<agent>:item_5`, `#2` from the
+second appearance), and a command in the trace's `commands.jsonl` is matched
+to the transcript's by agent, text without its shell quoting, files written
+and time, keeping the id the harness logged.
+
+`hylo:` also yields the harness's other tools as `builtin` commands; the
+messaging tools (Spawn, Send, Recv, WaitFor, Terminate) are in the journal
+and are repeated only when they failed.
+
+
+## Importing a hylo session
+
+`tooltrace import hylo <path>` takes a session directory (it holds
+`journal.jsonl`), or a directory with one session under `sessions/`,
+`hylo-native/sessions/` or a project's `.hylo/store/sessions/`.
+
+- The sandbox is the journal's `sandbox_dir`; when that path is not on this
+  machine (a container's), the directory under the project that ends the same
+  way (`/work/workspace/<name>` gives `<project>/workspace/<name>`).
+- A call's id is the one toolbase put at the end of the result
+  (`[toolbase call c-…]`, removed from the result) when it is there, so an
+  import and a capture of one run agree; otherwise it is derived from the
+  tool-use id, qualified by the agent for Codex.
+- Toolkit versions come from `--version`, the session's `manifest.json`
+  (`toolbase.toolkits`), the sandbox's `.hylo/run.json`, or a
+  `preflight.json`, in that order.
+- `ts_start` is when the model asked for the call; when calls queue, the
+  call began later. `ts_end` is when the result arrived.
+- Without `--live`, agents with no termination are ended at the journal's
+  last event, as hylo ends them when the session shuts down.
 
 
 ## The viewer
 
 
-`index.html` opens on the **agent graph**: the agents as a tree of cards in
-spawn order (label, model and engine, calls, shell commands, failures,
-duration, ended or not, messages received and sent), with the hierarchy and
-message links toggled, and zoom, pan and fit. Selecting an agent opens its
-**work sequence** beside the graph, in time order:
+`index.html` is `viewer.css` and `viewer.js` inlined with the data
+(`docs/EMBEDDING.md` has the same two files mounted in a host page). It opens
+on the **Agents** view: the agents as a tree in spawn order (state, label,
+failures, calls, shell commands, model, duration) and, beside it, the run's
+summary: harness, models, toolkit versions, span, counts, the exporter's
+notes, and every failed call and command. Selecting an agent shows its
+**work in order**:
 
-- tool calls as boxes in the note's `agenttool` citation style (a thin orange
-  frame, the tool on the top left, `toolkit@version` on the top right, the
-  agent-relative time and duration, the arguments, the result, files with short
-  hashes and sizes; red with the error when the call failed). A box opens to
-  the full arguments, the result (JSON pretty-printed), every file read and
-  written, and a toolkit's inner calls (`parent`) nested under the call that
-  launched them;
-- shell commands and file writes as the same box with a grey frame, the
-  command in monospace, its script with hash, output, and the files it wrote
-  (marked inferred where they are);
-- the spawn brief at the top, and messages sent and received as cards between
-  the boxes.
+- tool calls as boxes: the tool on the frame's top left, `toolkit@version`
+  on the top right, then state (ok, failed, running, refused), the time from
+  the agent's start, the clock time, the duration and the id (which copies a
+  link). Closed, a box shows its arguments and result on one line each and
+  its files as chips. Open, it has the error, every argument (a long one
+  folded, with the count of characters hidden; one cut at capture says how
+  many were not recorded), the result (JSON pretty-printed, with how much of
+  it the record holds and its sha256), the files in and out, links to the
+  calls and commands that made its inputs and used its outputs, and a
+  toolkit's inner calls (`parent`) nested;
+- a file chip has the file's name and the first 8 digits of its hash, dashed
+  when the link is inferred; it opens to the path, the full sha256, size,
+  time and origin, with Open, Trace provenance and Show in Files;
+- shell commands and file writes as the same box with a quiet frame, the
+  command, its script with hash, output, and the files it wrote; the
+  harness's own tools as a slighter box;
+- the spawn brief at the top, and messages sent and received between the
+  boxes.
 
-The sequence renders in chunks as it scrolls, and filters by text, kind, tool
-and failure. Secondary tabs: **Provenance** (from a file, call or command, its
-inputs to a chosen depth and what used it; dashed links are inferred),
-**Timeline** (a lane per agent), **Files** (every file, with origin,
-generator and copy). Light theme by default, dark on the toggle. `--title`
-names the run in the header.
+The sequence is built in chunks as it scrolls and boxes off screen are not
+laid out; it filters by text, kind (tool calls, shell, harness, messages),
+tool and failure. Other views: **Provenance** (from a file, call or command,
+its inputs to a chosen number of steps and what used it; dashed links are
+inferred), **Timeline** (a lane per agent), **Files** (every file, with
+origin, generator and copy; only the rows on screen are in the page). Dark by
+default, light on a light system or the toggle. `--title` names the run.
 
 Anchors open the viewer at a node: `index.html#c-<id>` and `#cmd-<id>` open the
-agent with that box expanded, scrolled into view and highlighted; `#ag-<id>`
-opens the agent; `#m-<id>` the message; `#f-<sha256 prefix>` (8 or more hex
+agent with that box expanded, scrolled into view and outlined; `#ag-<id>`
+opens the agent; `#m-<id>` the message; `#f-<sha256 prefix>` (4 or more hex
 digits) the file's provenance, or its row when no call or command names it.
+An id the trace does not have says so on the run's summary.
 
 
 ## Limits
@@ -273,5 +338,10 @@ digits) the file's provenance, or its row when no call or command names it.
   (`child_call`); their outputs show as unknown origin.
 - Command windows are when the harness saw the command start and return; a
   background command's later writes fall outside it.
+- An imported call's start is when it was asked for, not when it began, and
+  its files are those that have not changed since it ended.
+- A constant difference between the filesystem's clock and the log's is
+  corrected (above); one that drifts over a long run is not.
+- A result's head is 2048 characters; the rest is not in the record.
 - A script's hash is taken at export; `changed_since` marks a script modified
   after the command ran.

@@ -1,95 +1,71 @@
 # tooltrace
 
-Provenance traces of agent runs: who did what, with which tool at which
-version, on which files, and what came out. tooltrace turns a run's trace (the
-JSONL entries written while it ran) into the run's record: a self-contained
-directory with an offline viewer, the proof of work behind a result an agent
-produced.
+Provenance traces of agent runs: which agent did what, with which tool at which version, on which files, and what came out.
+
+tooltrace turns the trace written during a run into a record: a self-contained directory with an offline viewer.
 
 ![The viewer: the agent graph and one agent's tool calls](docs/viewer.png)
 
-It reads trace directories in the [trace format](docs/FORMAT.md), written by
-[toolbase](https://github.com/alexr314/toolbase)'s capture or imported after
-the fact from a hylo session (hylo was named Conjure before 0.3.0; both are read), and adds the agents' shell commands from
-Claude Code, Codex or hylo transcripts. Stdlib only, Python 3.10+.
+It reads trace directories in the [trace format](docs/FORMAT.md), either captured by [toolbase](https://github.com/alexr314/toolbase) or imported from a [hylo](https://github.com/tonymenzo/hylo) session, and adds the agents' shell commands from Claude Code, Codex, or hylo transcripts.
 
-## Commands
+## Install
+
+Python 3.10 or later; no dependencies.
 
 ```sh
-# a retroactive trace of a hylo session (any past run; a session directory,
-# or a run or project holding one; --live for one still running)
-tooltrace import hylo runs/x/hylo-native/sessions/x -o trace/
+pip install git+https://github.com/tonymenzo/tooltrace
+```
 
-# the record: trace.json, prov.json (W3C PROV-JSON), files.json, files/, index.html
-tooltrace export trace/ -o record/ --title x \
-    --sandbox runs/x/workspace \
-    --commands hylo:runs/x/hylo-native/sessions/x \
-    --commands claude:~/.claude/projects/<escaped workspace path> \
-    --commands codex:runs/x/hylo-native/codex_homes
+## Usage
 
-# open the viewer (a node can be named: c-…, cmd-…, ag-…, m-…, f-<sha>)
+```sh
+# Build a trace from a hylo session (--live for one still running)
+tooltrace import hylo path/to/session -o trace/
+
+# Write the record: trace.json, prov.json (W3C PROV-JSON), files.json, files/, index.html
+tooltrace export trace/ -o record/ --title my-run \
+    --sandbox path/to/workspace \
+    --commands hylo:path/to/session
+
+# Open the viewer, optionally at one node (c-…, cmd-…, ag-…, m-…, f-<sha>)
 tooltrace open record/ c-7f3a9e01bc
 
-# check a trace directory against the format
+# Check a trace directory against the format
 tooltrace validate trace/
 ```
 
-A toolbase trace (`<project>/.toolbase/traces/<session>/`) exports the same
-way; `tb trace export` calls tooltrace when it is installed.
+`--commands` can be repeated and also takes `claude:<transcript directory>` and `codex:<Codex home>`. A toolbase trace (`<project>/.toolbase/traces/<session>/`) exports the same way, and `tb trace export` calls tooltrace when it is installed. Run `tooltrace <command> --help` for all options.
 
-## The viewer
+## Viewer
 
-One static `index.html`, no server and no network. It opens on the agent
-graph: the agents as cards in spawn order, with lines for who spawned whom
-and arcs for who wrote to whom, panned by dragging and zoomed with the
-wheel. Selecting an agent shows its work in order beside the graph: tool
-calls as boxes in the style of a Phenomaton note's citations (the tool and
-`toolkit@version` on an orange frame, state, time and duration, arguments,
-result, files with hashes, failures in red), shell commands in grey, the
-harness's own tools (Read, Grep, Skill) fainter, briefs and messages between
-them. Long arguments and results are folded with a count of what is hidden,
-a result says how much of it the record holds, and a file's row opens to its
-path, full hash, size and origin. Secondary views trace a file or call back
-to its inputs, lay the run out on a timeline, and list every file with its
-origin. `index.html#c-<id>` opens a call directly, so a note can link its
-citations to the run. Keys `1` to `4` switch views and `/` goes to the search.
+The record's `index.html` is a single static page that needs no server or network. It has four views:
 
-Dark by default, light on the toggle (the choice is remembered). The accent
-is orange: the tool-call frames, and everything that stands for a message.
-The typeface and the shapes of the boxes, graph cards and edges are hylo's; every colour, font and radius is a
-CSS variable with hylo's name, so a host recolours the viewer.
+| View | Shows |
+|---|---|
+| Agents | The agent graph, and each agent's tool calls, shell commands, and messages in order |
+| Provenance | A file or call traced back to its inputs |
+| Timeline | The run laid out in time |
+| Files | Every file with its hash, size, and origin |
 
-## In another application
+`index.html#c-<id>` opens a call directly, so a document can link its citations to the run. Keys `1` to `4` switch views and `/` goes to the search.
 
-The viewer is one stylesheet and one script that a host serves and mounts in
-its own page, under a strict Content-Security-Policy, with its data built in
-memory from a session that may still be running:
+## Redaction
 
-```python
-from tooltrace import session, viewer
-data = session.viewer_data("runs/x/hylo-native/sessions/x", live=True)
-viewer.assets()   # viewer.css and viewer.js, to serve as static files
-```
+By default the sandbox path, the home directory, and the account's names are replaced (`<sandbox>`, `~`, `user`) in the record and in copied text files, and values of secret-looking argument keys are masked. `--redact <string>` replaces more; `--no-redact` keeps everything. Files over `--copy-limit` (1 MB) are listed with their hash but not copied.
 
-```js
-const v = TooltraceViewer.mount(element, {data}, {tokens: "host", onOpenFile, onNavigate});
-v.open("c-7f3a9e01bc"); v.setTheme("light"); v.destroy();
-```
+Read a record before sharing it: redaction does not inspect what the agents themselves wrote.
 
-[docs/EMBEDDING.md](docs/EMBEDDING.md) has the options, the callbacks and the
-tokens.
+## Embedding
 
-## What a record shares
-
-By default the sandbox path, the home directory and the account's names are
-replaced (`<sandbox>`, `~`, `user`) in the record and in copied text files;
-`--redact <string>` replaces more, `--no-redact` keeps everything. Files over
-`--copy-limit` (1 MB) are listed with their hash, not copied.
+The viewer is one stylesheet and one script that a host application can serve and mount in its own page, with data built in memory from a session that may still be running. See [docs/EMBEDDING.md](docs/EMBEDDING.md).
 
 ## Development
 
 ```sh
-PYTHONPATH=src python -m pytest -q
+pip install -e '.[dev]'
+pytest
 ```
 
-MIT licensed.
+## License
+
+[MIT](LICENSE).

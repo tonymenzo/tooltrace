@@ -259,3 +259,29 @@ def test_an_empty_or_idle_session(tmp_path):
     r = read_session(idle)
     assert len(r["agents"]) == 2 and r["calls"] == []
     assert hylo_logs.read(idle)[0].commands == []
+
+
+def test_a_call_inside_a_job_that_the_trace_lacks_is_noted(tmp_path):
+    """A job's status names the call that ran inside it. Built from hylo's
+    logs alone the trace does not have that call, and says so; built with
+    the trace toolbase captured it has it, and says nothing."""
+    status = json.dumps({"job_id": "job_1", "state": "done", "trace_call": "c-aaaaaaaaaa"}, indent=1)
+    s = _session(tmp_path, [_spawn(ROOT, 1000.0, engine="claude_agent")], {ROOT: [
+        _use(1001, "toolu_A", "mcp__toolbase__heptapod__Submit", {"card": "x"}),
+        _res(1002, "toolu_A", '{"job_id": "job_1"}\n[toolbase call c-0123456789]'),
+        _use(1003, "toolu_B", "mcp__toolbase__heptapod__JobStatus", {"job_id": "job_1"}),
+        _res(1004, "toolu_B", status + "\n[toolbase call c-00000000ab]")]})
+    _, doc, nodes = _record(tmp_path, s)
+    notes = [w for w in doc["meta"]["warnings"] if "inside background jobs" in w]
+    assert len(notes) == 1 and "1 call(s)" in notes[0] and "c-aaaaaaaaaa" in notes[0]
+    assert "c-aaaaaaaaaa" not in nodes
+    # the same, with the inner call in what was captured
+    t = tmp_path / "t"
+    with (t / "calls.jsonl").open("a") as fh:
+        fh.write(json.dumps({"id": "c-aaaaaaaaaa", "agent": ROOT, "toolkit": "heptapod", "tool": "Run",
+                             "ts_start": "2001-09-09T01:50:02Z", "ts_end": "2001-09-09T01:50:03Z",
+                             "ok": True, "parent": "c-0123456789"}) + "\n")
+    out = tmp_path / "rec2"
+    export(t, out, commands=[f"hylo:{s}"], force=True, redact=False)
+    doc = json.loads((out / "trace.json").read_text())
+    assert not [w for w in doc["meta"]["warnings"] if "inside background jobs" in w]

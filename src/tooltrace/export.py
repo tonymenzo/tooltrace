@@ -67,6 +67,9 @@ class ExportError(RuntimeError):
 # ── reading ────────────────────────────────────────────────────────────
 
 
+# ``"trace_call": "c-…"`` in a job's status, as plain or as escaped JSON.
+_JOB_CALL = re.compile(r'\\?"trace_call\\?"\s*:\s*\\?"(c-[0-9a-f]{6,})')
+
 def _read_counting(path: Path) -> Tuple[List[Dict[str, Any]], int]:
     """Entries and the number of torn or non-object lines skipped."""
     out: List[Dict[str, Any]] = []
@@ -1106,6 +1109,22 @@ def build(
     if pending:
         warnings.append(f"{len(pending)} tool call(s) have no result in the log "
                         "(still running when it was read, or the run ended first)")
+    # A background job's status names the call that ran inside it. A trace
+    # rebuilt from a harness's logs has only the calls the agents made: the
+    # ones inside jobs are in what toolbase captured, and nowhere else.
+    have = {c["id"] for c in calls}
+    inner: List[str] = []
+    for n in [*calls, *cmds]:
+        for part in (n.get("result"), n.get("output")):
+            head = part.get("head") if isinstance(part, dict) else None
+            for cid in _JOB_CALL.findall(head) if isinstance(head, str) else ():
+                if cid not in have and cid not in inner:
+                    inner.append(cid)
+    if inner:
+        warnings.append(f"{len(inner)} call(s) made inside background jobs are not in this trace "
+                        f"({', '.join(inner[:5])}{'…' if len(inner) > 5 else ''}): a job's status names "
+                        "them, and only the trace toolbase captured has them (give it as the trace "
+                        "directory)")
 
     # ── assemble ──
     nodes = list(g.nodes.values())

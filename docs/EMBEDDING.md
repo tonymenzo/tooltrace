@@ -65,6 +65,7 @@ credentials) and `handle.ready` is a promise that resolves to the handle.
 | `brand` | `true` | `false` hides the wordmark and the run's name in the bar |
 | `bar` | `"top"` | `"sub"`: the bar (the four views, the counts, the run) is a lower row with no background of its own, for a host that has a top bar already |
 | `themeToggle` | `false` | show the viewer's own light/dark button |
+| `find` | `true` | `false` leaves the find box out of the bar, for a host with a search of its own (`handle.open(id)` does the navigation) |
 
 | handle | |
 |---|---|
@@ -74,10 +75,32 @@ credentials) and `handle.ready` is a promise that resolves to the handle.
 | `destroy()` | remove the viewer's element and every listener and observer it added |
 | `element`, `ready` | the root element; a promise for `{url}` |
 
+## Finding and the keys
+
+The bar has a find box (`find: false` leaves it out). It lists agents whose
+name or id contains the text, any node whose id starts with it (`ag-…`,
+`c-…`, `cmd-…`, `m-…`, `f-…`), and the calls and commands of tools whose
+name contains it (`shell` for shell commands), 30 at a time. A whole id,
+pasted, is the first match, read as `handle.open` reads it; Enter or a click
+goes there, and `onNavigate` is called as for any other move.
+
+Keys, when the focus is in the viewer (anywhere on the standalone page) and
+not in a field: `1` to `4` for the views, `g` for the find box, `/` for the
+search of the view in front (an agent's work, the files) or the find box
+where the view has none. In the find box: the arrow keys, Enter, Escape.
+
+The Agents view has three layers to switch: Hierarchy and Messages (edges),
+and Tools, off at first, which puts under each agent a chip for each tool it
+called with the count and the failures, the eight most used. A chip opens
+the agent with its work filtered to that tool. The choice of Tools is kept
+across `setData`.
+
 ## What the host can rely on
 
-- One global, `TooltraceViewer`. No element ids but one generated per mount
-  for the graph's arrowhead marker (`tt<random>-arr`). Every CSS rule is under
+- One global, `TooltraceViewer`. No element ids but those generated per
+  mount, all with one random prefix: the graph's arrowhead marker
+  (`tt<random>-arr`) and the find box's list and its rows (`tt<random>-find`,
+  `tt<random>-f<n>`). Every CSS rule is under
   `.tooltrace` (and `.tooltrace-page` for the standalone page), with a reset
   for the elements inside, so bare element rules of the host (`button`, `h2`,
   `pre`) do not reach in and nothing reaches out.
@@ -86,8 +109,8 @@ credentials) and `handle.ready` is a promise that resolves to the handle.
   'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'` (and does
   not need `'unsafe-inline'` for styles: positions are set through the CSSOM).
 - Layout follows the container's width, not the window's (container
-  queries at 1100, 760 and 460 px; under 760 the agent graph gives way to the
-  same agents as a list).
+  queries at 1100, 760, 560 and 460 px; under 760 the agent graph gives way
+  to the same agents as a list, and under 460 the bar takes two lines).
 - Listeners on `window` and `document` are tied to the mount and removed by
   `destroy()`.
 

@@ -70,7 +70,7 @@ function mount(el, source, options) {
   const ac = new AbortController();
   const root = h("div", { class: "tooltrace" + (options.tokens === "host" ? " tt-host-tokens" : "") + (options.page ? " tt-page" : "") + (options.bar === "sub" ? " tt-subbar" : "") });
   let inst = null, dead = false;
-  const state = { tab: "agents", agent: null, open: new Set(), prov: null, file: null };
+  const state = { tab: "agents", agent: null, open: new Set(), prov: null, file: null, tools: false };
   const handle = {
     element: root,
     /** Open a node: c-…, cmd-…, ag-…, m-…, f-<sha256 prefix>, or a tab's name. False when the trace has none. */
@@ -177,19 +177,22 @@ function create(root, D, O, S, mountSignal) {
   $.stats = h("span", { class: "tt-stats" });
   $.notesBtn = h("button", { type: "button", class: "tt-ghost tt-warnbtn", "aria-haspopup": "dialog", "aria-expanded": "false", hidden: true });
   $.runBtn = h("button", { type: "button", class: "tt-ghost", "aria-haspopup": "dialog", "aria-expanded": "false", title: "The run: harness, models, toolkits, span, files, failures", text: "Run" });
+  $.findIn = O.find === false ? null : h("input", { type: "search", class: "tt-input tt-find-in", placeholder: "Find an agent, call or id", title: "Find an agent by name, calls by tool, anything by its id (g)",
+    role: "combobox", "aria-label": "Find an agent, call or id", "aria-autocomplete": "list", "aria-expanded": "false", "aria-controls": uid + "-find", autocomplete: "off", spellcheck: "false" });
+  $.findList = h("div", { class: "tt-findlist", id: uid + "-find", role: "listbox", "aria-label": "Matches", hidden: true });
   $.theme = O.themeToggle ? h("button", { type: "button", class: "tt-ghost", title: "Light or dark theme", "aria-label": "Light or dark theme", text: "◐", onclick: toggleTheme }) : null;
   $.top = h("header", { class: "tt-top" },
     h("div", { class: "tt-bar-left" },
       O.brand === false ? null : [h("span", { class: "tt-mark", "aria-hidden": "true" }), h("span", { class: "tt-wordmark" }, "tool", h("span", { class: "tt-wm-accent", text: "trace" })),
         h("span", { class: "tt-slash", "aria-hidden": "true", text: "/" }), h("span", { class: "tt-title", title, text: title })],
       $.tabs),
-    h("div", { class: "tt-bar-right" }, $.stats, $.notesBtn, $.runBtn, $.theme));
+    h("div", { class: "tt-bar-right" }, $.findIn, $.stats, $.notesBtn, $.runBtn, $.theme));
   $.notes = h("div", { class: "tt-popover", role: "dialog", "aria-label": "Export notes", hidden: true });
   $.run = h("div", { class: "tt-popover tt-narrow", role: "dialog", "aria-label": "The run", hidden: true });
   $.views = {};
   $.main = h("main", { class: "tt-main" });
   $.tip = h("div", { class: "tt-tip", role: "tooltip", hidden: true });
-  root.replaceChildren($.top, $.main, $.notes, $.run, $.tip);
+  root.replaceChildren($.top, $.main, $.notes, $.run, $.findList, $.tip);
 
   function pane(cls) {
     const body = h("div", { class: "tt-pane-body" });
@@ -314,6 +317,18 @@ function create(root, D, O, S, mountSignal) {
   // nodes: a rounded card, a state dot before the name, thin rounded edges.
   const A = { kinds: new Set(["call", "shell", "harness", "message"]), q: "", tool: "", failed: false, items: [], rendered: 0, io: null, sentinel: null, from: T0 };
   const AW = 284, AH = 76, INDENT = 40, VGAP = 20;
+  // the tools layer: a chip per tool under a card's facts. A chip's width is
+  // reckoned from its text (the face is monospace), so a card's height is
+  // known before it is drawn and the layout never measures the page.
+  const TOOL_CAP = 8, TCH = 18, TGAP = 4, TCW = 6.6, TOOLS_MIN_K = 0.85;
+  const toolsOf = new Map();   // agent -> [[tool, uses, failed]], the most used first
+  for (const n of acts) {
+    const k = toolKey(n); if (!k || !stats.has(n.agent)) continue;
+    let m = toolsOf.get(n.agent); if (!m) toolsOf.set(n.agent, m = new Map());
+    const v = m.get(k) || [k, 0, 0]; v[1]++; if (isFail(n)) v[2]++; m.set(k, v);
+  }
+  for (const [a, m] of toolsOf) toolsOf.set(a, [...m.values()].sort((x, y) => y[1] - x[1] || (x[0] < y[0] ? -1 : 1)));
+  const toolRowsCache = new Map();
   const G = { pos: new Map(), view: { x: 20, y: 20, k: 1, w: 100, h: 100 }, tree: true, msg: true, pz: null };
   $.gCards = h("div", { class: "tt-acards" });
   $.gEdges = s("svg", { class: "tt-aedges", "aria-hidden": "true" });
@@ -321,11 +336,14 @@ function create(root, D, O, S, mountSignal) {
   $.gCanvas = h("div", { class: "tt-canvas tt-graph-canvas", tabindex: "0", "aria-label": "Agent graph: drag to pan, scroll to zoom" }, $.gWorld);
   $.zPct = h("span", { class: "tt-zpct", text: "100%" });
   $.tree = h("div", { class: "tt-tree", role: "tree", "aria-label": "Agents" });
+  const toolsTog = toggle("Tools", () => S.tools, v => { S.tools = v; renderGraph(); renderTree(); fitGraph(); });
+  toolsTog.classList.add("tt-keep");   // the list of a narrow container has it too
+  toolsTog.title = "The tools each agent called, with how often";
   const graphPane = pane("tt-graph-pane");
   graphPane.body.append(h("div", { class: "tt-bar" }, paneTitle("Agents"),
-    toggle("Hierarchy", () => G.tree, v => { G.tree = v; renderGraph(); }, "tree"), toggle("Messages", () => G.msg, v => { G.msg = v; renderGraph(); }, "msg"),
+    toggle("Hierarchy", () => G.tree, v => { G.tree = v; renderGraph(); }, "tree"), toggle("Messages", () => G.msg, v => { G.msg = v; renderGraph(); }, "msg"), toolsTog,
     h("span", { class: "tt-grow" }),
-    h("div", { class: "tt-seg tt-zoom" }, h("button", { type: "button", "aria-label": "Zoom out", title: "Zoom out", text: "−", onclick: () => G.pz.zoom(1 / 1.2) }), $.zPct, h("button", { type: "button", "aria-label": "Zoom in", title: "Zoom in", text: "+", onclick: () => G.pz.zoom(1.2) }), h("button", { type: "button", text: "Fit", onclick: () => G.pz.fit(1.1) }))),
+    h("div", { class: "tt-seg tt-zoom" }, h("button", { type: "button", "aria-label": "Zoom out", title: "Zoom out", text: "−", onclick: () => G.pz.zoom(1 / 1.2) }), $.zPct, h("button", { type: "button", "aria-label": "Zoom in", title: "Zoom in", text: "+", onclick: () => G.pz.zoom(1.2) }), h("button", { type: "button", text: "Fit", title: "The whole graph", onclick: () => G.pz.fit(1.1) }))),
     $.gCanvas, $.tree);
   const workPane = pane("tt-seq-pane");
   $.views.agents = h("div", { class: "tt-view tt-v-agents tt-solo", "data-view": "agents" }, graphPane.el, workPane.el);
@@ -343,11 +361,43 @@ function create(root, D, O, S, mountSignal) {
     const e = pts[pts.length - 1];
     return d + ` L${e[0]},${e[1]}`;
   }
+  function toolRows(aid) {
+    // an agent's chips, packed into rows of the card's width
+    let rows = toolRowsCache.get(aid);
+    if (rows) return rows;
+    const list = toolsOf.get(aid) || [], shown = list.slice(0, TOOL_CAP);
+    rows = [];
+    let x = 0;
+    const put = (item, w) => { if (!rows.length || x + w > AW - 26) { rows.push([]); x = 0; } rows[rows.length - 1].push(item); x += w + TGAP; };
+    for (const t of shown) put(t, 21 + (Math.min(t[0].length, 24) + num(t[1]).length) * TCW + (t[2] ? 13 + num(t[2]).length * TCW : 0));
+    if (list.length > shown.length) put(list.length - shown.length, 8 + (6 + String(list.length - shown.length).length) * TCW);
+    toolRowsCache.set(aid, rows);
+    return rows;
+  }
+  function toolsHeight(aid) { const r = toolRows(aid).length; return r ? 8 + r * TCH + (r - 1) * TGAP : 0; }
+  function toolChip(aid, t) {
+    if (typeof t === "number") return h("button", { type: "button", class: "tt-tchip tt-tmore", "data-agent": aid, title: "Open this agent: the Tool list has them all", text: `+${t} more` });
+    return h("button", { type: "button", class: "tt-tchip" + (t[2] ? " tt-fail" : ""), "data-agent": aid, "data-tool": t[0], "aria-pressed": "false",
+      title: `${t[0]}: ${plural(t[1], t[0] === "shell" ? "command" : "call")}${t[2] ? `, ${num(t[2])} failed` : ""}. Show them.` },
+      h("span", { class: "tt-tname", text: t[0] }), h("span", { class: "tt-tn", text: num(t[1]) }),
+      t[2] ? h("span", { class: "tt-tfail" }, h("i", { class: "tt-dot st-bad", "aria-hidden": "true" }), num(t[2])) : null);
+  }
+  function openTool(aid, tool) {
+    // a chip opens its agent with the work filtered to that tool; the chip of the filter in force clears it
+    if (!tool) return openAgent(aid);
+    return openAgent(aid, { reset: true, tool: S.agent === aid && A.tool === tool ? "" : tool });
+  }
+  function markTools() {
+    for (const box of [$.gCards, $.tree]) for (const c of box.querySelectorAll(".tt-tchip[data-tool]")) {
+      const onNow = c.dataset.agent === S.agent && !!A.tool && c.dataset.tool === A.tool;
+      c.classList.toggle("on", onNow); c.setAttribute("aria-pressed", onNow ? "true" : "false");
+    }
+  }
   function agentCard(a, p) {
     const st = stats.get(a.id) || {}, [stateText, stateCls] = agentState(a);
     const sub = a.external ? "the request" : [shortModel(a.model), a.engine].filter(Boolean).join(" · ") || a.id;
     return h("button", { type: "button", class: "tt-acard tt-" + stateCls + (S.agent === a.id ? " sel" : ""), "data-id": a.id, "aria-pressed": S.agent === a.id ? "true" : "false",
-      style: { left: p.x + "px", top: p.y + "px", width: AW + "px", height: AH + "px" }, title: `${a.label || a.id} (${a.id})` },
+      style: { left: p.x + "px", top: p.y + "px", width: AW + "px", height: p.h + "px", "padding-bottom": p.h > AH ? 7 + p.h - AH + "px" : null }, title: `${a.label || a.id} (${a.id})` },
       h("span", { class: "tt-a-top" }, h("span", { class: "tt-dot st-" + stateCls, "aria-hidden": "true" }), h("span", { class: "tt-a-name", text: a.label || a.id }), h("span", { class: "tt-a-state", text: stateText })),
       h("span", { class: "tt-a-sub", text: sub }),
       a.external ? h("span", { class: "tt-a-stats" }, h("span", { text: plural(st.outN, "message") }))
@@ -361,7 +411,7 @@ function create(root, D, O, S, mountSignal) {
   function renderGraph() {
     G.pos.clear();
     let y = 0;
-    for (const a of order) { const d = depth.get(a.id); G.pos.set(a.id, { x: d * INDENT + (d ? 20 : 0), y }); y += AH + VGAP + (a.external ? 10 : 0); }
+    for (const a of order) { const d = depth.get(a.id), ht = AH + (S.tools ? toolsHeight(a.id) : 0); G.pos.set(a.id, { x: d * INDENT + (d ? 20 : 0), y, h: ht }); y += ht + VGAP + (a.external ? 10 : 0); }
     let right = 0; for (const p of G.pos.values()) right = Math.max(right, p.x + AW);
     const svg = $.gEdges;
     svg.textContent = "";
@@ -371,10 +421,10 @@ function create(root, D, O, S, mountSignal) {
         const p = a.parent && G.pos.get(a.parent), q = G.pos.get(a.id);
         if (!p || !q) continue;
         const x = p.x + 18;
-        svg.append(s("path", { class: "tt-e-tree", d: rounded([[x, p.y + AH], [x, q.y + AH / 2], [q.x, q.y + AH / 2]], 10) }));
+        svg.append(s("path", { class: "tt-e-tree", d: rounded([[x, p.y + p.h], [x, q.y + AH / 2], [q.x, q.y + AH / 2]], 10) }));
       }
       const user = order.find(a => a.id === "@user"), top = order.find(a => !a.external && !(a.parent && G.pos.has(a.parent)));
-      if (user && top) { const p = G.pos.get(user.id), q = G.pos.get(top.id); svg.append(s("path", { class: "tt-e-tree tt-e-user", d: `M${p.x + 18},${p.y + AH} L${q.x + 18},${q.y}` })); }
+      if (user && top) { const p = G.pos.get(user.id), q = G.pos.get(top.id); svg.append(s("path", { class: "tt-e-tree tt-e-user", d: `M${p.x + 18},${p.y + p.h} L${q.x + 18},${q.y}` })); }
     }
     let lanes = 0;
     if (G.msg) {
@@ -399,19 +449,39 @@ function create(root, D, O, S, mountSignal) {
     }
     const dims = { w: right + (lanes ? 30 + lanes * 18 : 0), h: Math.max(AH, y - VGAP) };
     svg.setAttribute("width", dims.w); svg.setAttribute("height", dims.h);
-    $.gCards.replaceChildren(...order.map(a => agentCard(a, G.pos.get(a.id))));
+    // a card's chips are beside it in the document, over its lower part: a button holds no buttons
+    $.gCards.replaceChildren(...order.flatMap(a => {
+      const p = G.pos.get(a.id);
+      return p.h > AH ? [agentCard(a, p), h("div", { class: "tt-atools", role: "group", "aria-label": `Tools ${a.label || a.id} called`, style: { left: p.x + 13 + "px", top: p.y + AH + "px", width: AW - 26 + "px" } },
+        toolRows(a.id).map(r => h("div", { class: "tt-trow" }, r.map(t => toolChip(a.id, t)))))] : [agentCard(a, p)];
+    }));
+    markTools();
     if (!order.length) $.gCards.append(h("div", { class: "tt-empty tt-graph-empty", text: "No agents in this trace." }));
     G.view.w = dims.w; G.view.h = dims.h;
   }
-  on($.gCards, "click", e => { if (G.pz.dragged) return; const c = e.target.closest(".tt-acard"); if (c) openAgent(c.dataset.id); });
+  on($.gCards, "click", e => {
+    if (G.pz.dragged) return;
+    const t = e.target.closest(".tt-tchip"); if (t) { openTool(t.dataset.agent, t.dataset.tool); return; }
+    const c = e.target.closest(".tt-acard"); if (c) openAgent(c.dataset.id);
+  });
+  on($.tree, "click", e => { const t = e.target.closest(".tt-tchip"); if (t) openTool(t.dataset.agent, t.dataset.tool); });
+  function fitGraph() {
+    // The whole graph, as large as fits. With the tools drawn the cards are tall, and a long
+    // run would shrink past reading: it stops at a size that reads and starts from the top.
+    G.pz.fit(1);
+    const v = G.view, cw = $.gCanvas.clientWidth || 600;
+    const k = Math.min(TOOLS_MIN_K, (cw - 40) / v.w);
+    if (S.tools && v.k < k) { v.k = k; v.x = Math.max(20, (cw - v.w * k) / 2); v.y = 20; G.pz.apply(); }
+  }
   let refitT = 0;
-  function refitGraph() { clearTimeout(refitT); requestAnimationFrame(() => G.pz.fit(1)); refitT = later(() => G.pz.fit(1), 240); }
+  function refitGraph() { clearTimeout(refitT); requestAnimationFrame(fitGraph); refitT = later(fitGraph, 240); }
   function markSelected() {
     for (const c of $.gCards.querySelectorAll(".tt-acard")) { const sel = c.dataset.id === S.agent; c.classList.toggle("sel", sel); c.setAttribute("aria-pressed", sel ? "true" : "false"); }
     for (const c of $.tree.querySelectorAll(".tt-node")) {
       const sel = c.dataset.id === S.agent; c.classList.toggle("sel", sel); c.setAttribute("aria-selected", sel ? "true" : "false");
       if (sel && $.tree.clientHeight) { const r = c.getBoundingClientRect(), t = $.tree.getBoundingClientRect(); if (r.top < t.top) $.tree.scrollTop -= t.top - r.top + 4; else if (r.bottom > t.bottom) $.tree.scrollTop += r.bottom - t.bottom + 4; }
     }
+    markTools();
   }
   function closeAgent(silent) {
     S.agent = null; $.seq = null; $.q = null;
@@ -434,15 +504,20 @@ function create(root, D, O, S, mountSignal) {
       h("span", { class: "tt-node-l2" }, h("span", { class: "tt-node-sub", text: sub }),
         a._t0 != null && a._t1 > a._t0 && !a.external ? h("span", { class: "tt-node-dur", text: fmtDur(a._t1 - a._t0) }) : null));
   }
+  function nodeTools(a) {
+    const rows = S.tools ? toolRows(a.id) : [];
+    return rows.length ? h("div", { class: "tt-ntools", role: "group", "aria-label": `Tools ${a.label || a.id} called` }, rows.flat().map(t => toolChip(a.id, t))) : null;
+  }
   function renderTree() {
     const done = new Set();
     const build = parent => (kids.get(parent) || []).filter(a => !done.has(a.id)).map(a => {
       done.add(a.id);
       const below = build(a.id);
-      return h("div", { class: "tt-branch", role: "none" }, agentNode(a), below.length ? h("div", { class: "tt-kids", role: "group" }, below) : null);
+      return h("div", { class: "tt-branch", role: "none" }, agentNode(a), nodeTools(a), below.length ? h("div", { class: "tt-kids", role: "group" }, below) : null);
     });
-    const top = build(null).concat(loose.filter(a => !done.has(a.id)).map(a => h("div", { class: "tt-branch", role: "none" }, agentNode(a))));
+    const top = build(null).concat(loose.filter(a => !done.has(a.id)).map(a => h("div", { class: "tt-branch", role: "none" }, agentNode(a), nodeTools(a))));
     $.tree.replaceChildren(...(top.length ? top : [h("div", { class: "tt-empty", text: "No agents in this trace." })]));
+    markTools();
   }
   on($.tree, "keydown", e => {
     if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
@@ -494,6 +569,7 @@ function create(root, D, O, S, mountSignal) {
     if (!a || a.kind !== "agent") return false;
     if (S.tab !== "agents") setTab("agents", true);
     if (S.agent !== aid || opts.reset) { A.q = ""; A.tool = ""; A.failed = false; if (opts.reset) A.kinds = new Set(["call", "shell", "harness", "message"]); }
+    if (opts.tool != null) A.tool = opts.tool;
     const was = $.views.agents.classList.contains("tt-solo");
     S.agent = aid;
     $.views.agents.classList.remove("tt-solo");
@@ -508,16 +584,14 @@ function create(root, D, O, S, mountSignal) {
     const st = stats.get(a.id) || {}, [stateText] = agentState(a);
     const partners = new Map();
     for (const m of msgs) { if (m.event === "spawn") continue; const o = m.from === a.id ? m.to : m.to === a.id ? m.from : null; if (o && o !== a.id) partners.set(o, (partners.get(o) || 0) + 1); }
-    const cnt = new Map();
-    for (const n of acts) if (n.agent === a.id) { const k = toolKey(n); cnt.set(k, (cnt.get(k) || 0) + 1); }
     $.q = h("input", { type: "search", class: "tt-input", placeholder: "Search this agent's work", "aria-label": "Search this agent's work" });
     $.q.value = A.q;
     let tmr = 0;
     on($.q, "input", () => { clearTimeout(tmr); tmr = later(() => { A.q = $.q.value.trim().toLowerCase(); renderSeq(); }, 150); });
     $.toolSel = h("select", { class: "tt-select", "aria-label": "Tool" }, h("option", { value: "", text: "All tools" }),
-      [...cnt].sort((x, y) => y[1] - x[1]).map(([k, c]) => h("option", { value: k, text: `${k} (${c})` })));
+      (toolsOf.get(a.id) || []).map(([k, c]) => h("option", { value: k, text: `${k} (${c})` })));
     $.toolSel.value = A.tool;
-    on($.toolSel, "change", () => { A.tool = $.toolSel.value; renderSeq(); });
+    on($.toolSel, "change", () => { A.tool = $.toolSel.value; renderSeq(); markTools(); });
     const kinds = seg([["call", "Tool calls"], ["shell", "Shell"], ["harness", "Harness", "The harness's own tools: Read, Grep, Skill, ToolSearch"], ["message", "Messages"]],
       { multi: true, label: "Kinds shown", get: () => A.kinds, set: v => { A.kinds.has(v) ? A.kinds.delete(v) : A.kinds.add(v); renderSeq(); } });
     const failed = toggle("Failed only", () => A.failed, v => { A.failed = v; renderSeq(); });
@@ -1217,18 +1291,111 @@ function create(root, D, O, S, mountSignal) {
     if (n.kind === "file") { openProv(n.id, opts.silent); return true; }
     return focusItem(n.id, opts.silent);
   }
+
+  // ── find: anything by its id, an agent by name, calls by tool ────────
+  const FIND_CAP = 30;
+  const FIND = { list: [], at: 0 };
+  function findMatches(text) {
+    const raw = text.trim().replace(/^#/, ""), q = raw.toLowerCase(), out = [], seen = new Set();
+    if (!q) return out;
+    const add = (id, n, r) => { if (id !== "@system" && !seen.has(id)) { seen.add(id); out.push({ id, n, row: r }); } };
+    const addRow = r => add("f-" + r.sha.slice(0, 12), null, r);
+    // a whole id, as go() reads it: a pasted link lands on its node
+    const hit = resolveAnchor(raw);
+    if (hit) hit.row ? addRow(hit.row) : add(hit.id, byId.get(hit.id));
+    for (const a of order) if (a.id.toLowerCase().includes(q) || String(a.label || "").toLowerCase().includes(q)) add(a.id, a);
+    if (q.length >= 2) {
+      for (const n of NODES) if (n.kind !== "agent" && n.id.toLowerCase().startsWith(q)) add(n.id, n);
+      if (/^f-[0-9a-f]+$/.test(q)) { const p = q.slice(2); for (const r of FROWS) if (!r.node && r.sha && r.sha.startsWith(p)) addRow(r); }
+    }
+    for (const n of acts) if (String(toolKey(n) || "").toLowerCase().includes(q) || String(n.tool || "").toLowerCase().includes(q)) add(n.id, n);
+    return out;
+  }
+  function findRow(m, i) {
+    // the kind, the id, and a line that says which one it is
+    const n = m.n;
+    let kind, main, rest = "";
+    if (!n || n.kind === "file") { kind = "File"; main = n ? (n.paths || [])[0] || n.id : m.row.path; }
+    else if (n.kind === "agent") { kind = "Agent"; main = n.label || n.id; rest = n.external ? "the request" : shortModel(n.model) || n.engine || ""; }
+    else if (n.kind === "message") { kind = n.event === "spawn" ? "Spawn" : "Message"; main = `${label(n.from)} \u2192 ${label(n.to)}`; rest = clip(oneLine(bodyText(n)), 120); }
+    else {
+      kind = { call: "Call", shell: "Shell", harness: "Harness" }[itemKind(n)];
+      main = n.kind === "call" ? n.tool || "call" : isShell(n) ? "shell" : n.tool || "command";
+      rest = [label(n.agent), off(n._t0), n.kind === "command" && isShell(n) ? clip(oneLine(cmdText(n.command)), 120) : ""].filter(Boolean).join(" \u00b7 ");
+    }
+    return h("div", { class: "tt-find-row", role: "option", id: `${uid}-f${i}`, "data-i": i, "aria-selected": "false" },
+      h("span", { class: "tt-find-k", text: kind }), h("span", { class: "tt-find-id", text: m.id }),
+      h("span", { class: "tt-find-t", title: main }, h("b", { text: main }), rest ? " " + rest : null,
+        n && n.kind !== "agent" && isFail(n) ? h("span", { class: "tt-bad", text: " failed" }) : null));
+  }
+  function placeFind() {
+    const r = root.getBoundingClientRect(), b = $.findIn.getBoundingClientRect();
+    const w = Math.min(620, r.width - 12);
+    $.findList.style.width = w + "px";
+    $.findList.style.left = Math.max(6, Math.min(b.left - r.left, r.width - w - 6)) + "px";
+    $.findList.style.top = b.bottom - r.top + 6 + "px";
+  }
+  function markFind(scroll) {
+    const rows = $.findList.querySelectorAll(".tt-find-row");
+    rows.forEach((el, i) => el.setAttribute("aria-selected", i === FIND.at ? "true" : "false"));
+    const cur = rows[FIND.at];
+    if (cur) $.findIn.setAttribute("aria-activedescendant", cur.id); else $.findIn.removeAttribute("aria-activedescendant");
+    if (cur && scroll) cur.scrollIntoView({ block: "nearest" });
+  }
+  function renderFind() {
+    const all = findMatches($.findIn.value);
+    if (!$.findIn.value.trim()) return closeFind();
+    FIND.list = all.slice(0, FIND_CAP); FIND.at = 0;
+    $.findList.replaceChildren(...FIND.list.map(findRow),
+      all.length ? (all.length > FIND_CAP ? h("div", { class: "tt-find-note", text: `${num(all.length - FIND_CAP)} more. Type more to narrow.` }) : "")
+        : h("div", { class: "tt-find-note", text: "No agent, tool or id matches." }));
+    closePops();
+    $.findList.hidden = false; $.findIn.setAttribute("aria-expanded", "true");
+    placeFind(); markFind(); $.findList.scrollTop = 0;
+  }
+  function closeFind() {
+    if (!$.findIn) return;
+    FIND.list = []; $.findList.hidden = true; $.findList.textContent = "";
+    $.findIn.setAttribute("aria-expanded", "false"); $.findIn.removeAttribute("aria-activedescendant");
+  }
+  function pickFind(i) {
+    const m = FIND.list[i]; if (!m) return;
+    if (go(m.id) === false) return;
+    $.findIn.value = ""; closeFind(); $.findIn.blur();
+  }
+  if ($.findIn) {
+    on($.findIn, "input", renderFind);
+    on($.findIn, "focus", () => { if ($.findIn.value.trim()) renderFind(); });
+    on($.findIn, "blur", closeFind);
+    on($.findIn, "keydown", e => {
+      const open = !$.findList.hidden;
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        if (!open) { renderFind(); return; }
+        const n = FIND.list.length; if (n) { FIND.at = (FIND.at + (e.key === "ArrowDown" ? 1 : n - 1)) % n; markFind(true); }
+      } else if (e.key === "Enter") { e.preventDefault(); if (!open) renderFind(); pickFind(FIND.at); }
+      else if (e.key === "Escape") { e.preventDefault(); if (open || $.findIn.value) { $.findIn.value = ""; closeFind(); } else $.findIn.blur(); }
+    });
+    on($.findList, "mousedown", e => e.preventDefault());   // the box keeps the focus, so the list stays for the click
+    on($.findList, "click", e => { const el = e.target.closest(".tt-find-row"); if (el) pickFind(+el.dataset.i); });
+  }
+
   on(O.page ? document : root, "keydown", e => {
     if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest("input,select,textarea")) return;
     const t = { 1: "agents", 2: "prov", 3: "timeline", 4: "files" }[e.key];
     if (t) { setTab(t); return; }
     if (e.key === "Escape") { closePops(); return; }
-    if (e.key === "/" && S.tab === "agents" && $.q && $.q.isConnected) { e.preventDefault(); $.q.focus(); }
-    if (e.key === "/" && S.tab === "files") { e.preventDefault(); $.fq.focus(); }
+    if (e.key === "/" || e.key === "g") {
+      // "/" is the search of the view in front where it has one; "g" is the find box, from anywhere
+      const own = e.key === "g" ? null : S.tab === "agents" && $.q && $.q.isConnected ? $.q : S.tab === "files" ? $.fq : null;
+      const box = own || $.findIn;
+      if (box) { e.preventDefault(); box.focus(); if (box === $.findIn) box.select(); }
+    }
   });
   if (O.hash) on(global, "hashchange", () => { const id = decodeURIComponent(global.location.hash.slice(1)); if (id) go(id, { silent: true }); });
   if (typeof ResizeObserver === "function") {
     let w = 0;
-    const ro = new ResizeObserver(() => { const nw = root.clientWidth; if (nw === w) return; w = nw; schedule(() => { if (S.tab === "timeline") renderTimeline(); else if (S.tab === "files") { F.last = ""; drawFiles(); } else if (S.tab === "agents") G.pz.fit(1); }); });
+    const ro = new ResizeObserver(() => { const nw = root.clientWidth; if (nw === w) return; w = nw; schedule(() => { if (S.tab === "timeline") renderTimeline(); else if (S.tab === "files") { F.last = ""; drawFiles(); } else if (S.tab === "agents") fitGraph(); if ($.findIn && !$.findList.hidden) placeFind(); }); });
     ro.observe(root); observers.push(ro);
   }
 
@@ -1241,8 +1408,11 @@ function create(root, D, O, S, mountSignal) {
     if (S.place && S.place.agent === keep.agent && $.seqScroll) { if (S.place.n > A.rendered) appendChunk(S.place.n - A.rendered); $.seqScroll.scrollTop = S.place.top; }
   } else S.agent = null;
   S.place = null;
+  // a reader typing in the find box when the data was replaced goes on typing
+  if (S.find != null && $.findIn) { $.findIn.value = S.find; $.findIn.focus(); }
+  S.find = null;
   setTab(keep.tab, true);
-  G.pz.fit(1);
+  fitGraph();
   if (O.hash && global.location.hash.length > 1) go(decodeURIComponent(global.location.hash.slice(1)), { silent: true });
   else if (O.open) go(String(O.open).replace(/^#/, ""), { silent: true });
 
@@ -1250,6 +1420,7 @@ function create(root, D, O, S, mountSignal) {
     go, themeChanged,
     dispose() {
       S.place = S.agent && $.seqScroll && $.seq ? { agent: S.agent, n: A.rendered, top: $.seqScroll.scrollTop } : null;
+      S.find = $.findIn && document.activeElement === $.findIn ? $.findIn.value : null;
       ac.abort(); for (const t of timers) clearTimeout(t); timers.clear(); if (raf) cancelAnimationFrame(raf); if (A.io) A.io.disconnect(); for (const o of observers) o.disconnect(); root.textContent = "";
     },
   };

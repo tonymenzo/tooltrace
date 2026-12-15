@@ -227,6 +227,18 @@
 .tooltrace .tt-tabs button:hover { color: var(--tt-tool-ink); }
 .tooltrace .tt-tabs button.on { color: var(--bg); background: var(--tt-tool); }
 .tooltrace .tt-stats { color: var(--dim); font-size: var(--tt-fs-xs); overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; min-width: 0; margin-right: 6px; }
+/* find: a box in the bar, its matches in a list under it */
+.tooltrace .tt-find-in { flex: 0 1 29ch; width: 29ch; min-width: 10ch; margin-right: 6px; font-size: var(--tt-fs-xs); }
+.tooltrace .tt-findlist { position: absolute; z-index: 30; max-height: min(70%, 470px); overflow: auto; background: var(--bg); border: 1px solid var(--faint); border-radius: var(--tt-r); padding: 4px; scrollbar-width: thin; scrollbar-color: var(--faint) transparent; }
+.tooltrace .tt-find-row { display: grid; grid-template-columns: 8ch 18ch minmax(0, 1fr); gap: 12px; align-items: baseline; padding: 3px 8px; border-radius: var(--tt-r-s); font-size: var(--tt-fs-s); white-space: nowrap; cursor: pointer; }
+.tooltrace .tt-find-row > * { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.tooltrace .tt-find-row:hover { background: var(--bg-3); }
+.tooltrace .tt-find-row[aria-selected="true"] { background: var(--tt-focus); }
+.tooltrace .tt-find-k { color: var(--tt-pale); font-size: var(--tt-fs-xs); }
+.tooltrace .tt-find-id { color: var(--dim); }
+.tooltrace .tt-find-t { color: var(--tt-ink-2); }
+.tooltrace .tt-find-t b { color: var(--fg); }
+.tooltrace .tt-find-note { padding: 4px 8px; color: var(--dim); font-size: var(--tt-fs-xs); }
 .tooltrace .tt-popover { position: absolute; right: 18px; top: 50px; z-index: 30; width: min(560px, calc(100% - 36px)); max-height: 70%; overflow: auto; background: var(--bg); border: 1px solid var(--faint); border-radius: var(--tt-r); padding: 12px 16px; }
 .tooltrace .tt-popover.tt-narrow { width: min(520px, calc(100% - 36px)); }
 .tooltrace .tt-pop-h { font-weight: 700; margin: 0 0 6px; }
@@ -285,6 +297,20 @@
 .tooltrace .tt-sq-call { background: var(--tt-tool); }
 .tooltrace .tt-sq-shell { background: var(--dim); }
 .tooltrace .tt-a-badge { position: absolute; right: 10px; top: -9px; height: 16px; background: var(--bg); border: 1px solid var(--tt-card); color: var(--tt-msg); border-radius: var(--tt-r); font-size: var(--tt-fs-xxs); padding: 0 6px; line-height: 14px; font-variant-numeric: tabular-nums; }
+/* the tools layer: a chip for each tool an agent called, over the lower part of its card */
+.tooltrace .tt-atools { position: absolute; display: flex; flex-direction: column; gap: 4px; }
+.tooltrace .tt-trow { display: flex; gap: 4px; height: 18px; min-width: 0; }
+.tooltrace .tt-ntools { display: flex; flex-wrap: wrap; gap: 4px; padding: 1px 6px 6px 21px; }
+.tooltrace .tt-tchip { display: inline-flex; align-items: center; gap: 5px; flex: 0 1 auto; min-width: 0; max-width: 100%; height: 18px; padding: 0 7px; border: 1px solid var(--tt-rule); border-radius: var(--tt-r-s); background: var(--bg-2); color: var(--tt-ink-2); font-size: var(--tt-fs-xxs); line-height: 16px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tooltrace .tt-tchip:hover { border-color: var(--tt-tool); color: var(--tt-tool-ink); }
+.tooltrace .tt-tchip.on { border-color: var(--fg); color: var(--fg); background: var(--tt-focus); }
+.tooltrace .tt-tchip.tt-fail { border-color: color-mix(in srgb, var(--red) 45%, var(--tt-rule)); }
+.tooltrace .tt-tname { overflow: hidden; text-overflow: ellipsis; min-width: 0; max-width: 24ch; }
+.tooltrace .tt-tn { color: var(--dim); flex: none; }
+.tooltrace .tt-tfail { display: inline-flex; align-items: center; gap: 3px; flex: none; color: var(--red); }
+.tooltrace .tt-tfail .tt-dot { width: 5px; height: 5px; }
+.tooltrace .tt-tchip.tt-tmore { border-color: transparent; background: none; color: var(--dim); padding: 0 4px; }
+.tooltrace .tt-tchip.tt-tmore:hover { color: var(--tt-tool-ink); }
 .tooltrace .tt-graph-empty { position: absolute; width: 40ch; text-align: left; padding: 0; }
 
 /* the same agents as a list (a narrow container) */
@@ -489,19 +515,21 @@
   .tooltrace .tt-side { flex-basis: 340px; }
   .tooltrace .tt-graph-pane { flex-basis: 42%; }
   .tooltrace .tt-stats { display: none; }
+  .tooltrace .tt-title { max-width: 26ch; }   /* the find box keeps its width before the name does */
   .tooltrace .tt-frow { grid-template-columns: minmax(0, 1fr) 8ch 9ch 10ch; }
   .tooltrace .tt-frow > :nth-child(5) { display: none; }
 }
 @container tooltrace (max-width: 760px) {
   .tooltrace .tt-slash, .tooltrace .tt-title, .tooltrace .tt-mark { display: none; }
   .tooltrace .tt-top { gap: 8px; padding: 0 10px; }
+  .tooltrace .tt-bar-left { flex-shrink: 0; }   /* the views keep their width; the find box gives way */
   .tooltrace .tt-tabs { margin-left: 0; padding-left: 0; border-left: 0; }
   .tooltrace .tt-tabs button { padding: 2px 6px; }
   .tooltrace .tt-view.on { flex-direction: column; }
   /* the graph gives way to the same agents as a list */
   .tooltrace .tt-graph-pane { flex: 0 0 30%; border-right: 0; border-bottom: 1px solid var(--tt-rule); }
   .tooltrace .tt-solo .tt-graph-pane { flex: 1 1 auto; border-bottom: 0; }
-  .tooltrace .tt-graph-canvas, .tooltrace .tt-graph-pane .tt-toggle, .tooltrace .tt-zoom { display: none; }
+  .tooltrace .tt-graph-canvas, .tooltrace .tt-graph-pane .tt-toggle:not(.tt-keep), .tooltrace .tt-zoom { display: none; }
   .tooltrace .tt-graph-pane .tt-bar { min-height: 0; padding: 5px 10px; }
   .tooltrace .tt-tree { display: block; overflow: auto; flex: 1 1 auto; min-height: 0; padding: 2px 6px; background: var(--bg); }
   .tooltrace .tt-seq-head { padding: 8px 12px 6px; }
@@ -515,13 +543,21 @@
   .tooltrace .tt-frow { grid-template-columns: minmax(0, 1fr) 8ch 10ch; padding: 0 10px; }
   .tooltrace .tt-frow > :nth-child(3) { display: none; }
   .tooltrace .tt-input { flex: 1 1 100%; width: auto; }
+  .tooltrace .tt-find-in { flex: 0 1 20ch; min-width: 7ch; margin-right: 0; }
+  .tooltrace .tt-find-row { grid-template-columns: 7ch minmax(0, 1fr); gap: 8px; }
+  .tooltrace .tt-find-id { display: none; }
   .tooltrace .tt-file { grid-template-columns: 4ch minmax(0, 1fr) auto; }
   .tooltrace .tt-file .tt-fhash { display: none; }
+}
+@container tooltrace (max-width: 560px) {
+  /* the views, the find box and the run's buttons still fit on one line without the name */
+  .tooltrace .tt-wordmark { display: none; }
+  .tooltrace .tt-slash ~ .tt-tabs, .tooltrace .tt-title ~ .tt-tabs { margin-left: 0; padding-left: 0; border-left: 0; }
 }
 @container tooltrace (max-width: 460px) {
   /* the views and the run's buttons no longer fit on one line: two lines, not one over the other */
   .tooltrace .tt-top, .tooltrace.tt-subbar .tt-top { height: auto; min-height: 36px; flex-wrap: wrap; row-gap: 2px; padding-top: 5px; padding-bottom: 5px; }
-  .tooltrace .tt-wordmark { display: none; }
+  .tooltrace .tt-find-in { flex: 1 1 14ch; }
   .tooltrace .tt-box-kit { display: none; }
   .tooltrace .tt-box-title { max-width: calc(100% - 20px); }
 }

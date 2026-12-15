@@ -164,6 +164,60 @@ def test_a_host_opens_a_tool_use_by_the_harness_id_and_puts_the_bar_under_its_ow
     assert re.search(r"\.tt-top \{[^}]*flex-wrap: wrap", narrow)
 
 
+def test_find_box_is_in_the_bar_and_goes_where_an_id_goes():
+    """One box before the counts: ids as `go` reads them, agents by name,
+    calls by tool. Its list is positioned through the CSSOM and its ids carry
+    the mount's prefix, so two viewers on a page do not collide."""
+    assert 'h("div", { class: "tt-bar-right" }, $.findIn, $.stats,' in JS
+    assert 'placeholder: "Find an agent, call or id"' in JS and "O.find === false ? null" in JS
+    body = JS.split("function findMatches(text) {", 1)[1].split("\n  }\n", 1)[0]
+    assert "resolveAnchor(raw)" in body                       # a pasted id is the first match
+    assert "String(a.label || \"\").toLowerCase().includes(q)" in body and "a.id.toLowerCase().includes(q)" in body
+    assert "n.id.toLowerCase().startsWith(q)" in body         # any node by a prefix of its id
+    assert "toolKey(n)" in body                               # shell commands are the tool "shell"
+    assert '"@system"' in body                                # which cannot be opened, so is not offered
+    assert re.search(r"const FIND_CAP = 30\b", JS) and "more. Type more to narrow." in JS
+    assert "if (go(m.id) === false) return;" in JS
+    assert 'id: uid + "-find"' in JS and "id: `${uid}-f${i}`" in JS
+    # keys: g from anywhere; "/" stays the view's own search where it has one
+    keys = JS.split('on(O.page ? document : root, "keydown"', 1)[1].split("\n  });", 1)[0]
+    assert 'e.key === "/" || e.key === "g"' in keys and 'e.key === "g" ? null' in keys and "own || $.findIn" in keys
+    assert 'e.target.closest("input,select,textarea")' in keys
+    for k in ("ArrowDown", "ArrowUp", "Enter", "Escape"):
+        assert f'e.key === "{k}"' in JS.split('on($.findIn, "keydown"', 1)[1].split("\n    });", 1)[0], k
+    rules = {s: b for s, b, _a in _rules(CSS)}
+    assert "position: absolute" in rules[".tooltrace .tt-findlist"] and "background: var(--bg)" in rules[".tooltrace .tt-findlist"]
+    assert "var(--tt-focus)" in rules['.tooltrace .tt-find-row[aria-selected="true"]']
+    # narrow: the views keep their width and the box gives way; narrower still, the bar wraps
+    mid = CSS.split("@container tooltrace (max-width: 760px) {", 1)[1].split("\n}", 1)[0]
+    assert re.search(r"\.tt-bar-left \{ flex-shrink: 0; \}", mid) and re.search(r"\.tt-find-in \{[^}]*min-width: 7ch", mid)
+
+
+def test_tools_layer_is_a_third_switch_with_chips_under_each_agent():
+    """Off at first. A chip per tool with its count, failures in the failure
+    colour, the most used first and eight at most; the card's height comes
+    from the chips, and the edges from the card's height."""
+    assert 'tools: false' in JS.split("const state = {", 1)[1].split("\n", 1)[0]
+    assert 'toggle("Tools", () => S.tools,' in JS and "const TOOL_CAP = 8," in JS
+    assert "y[1] - x[1]" in JS.split("const toolsOf = new Map();", 1)[1].split("const toolRowsCache", 1)[0]
+    assert "const k = toolKey(n);" in JS.split("const toolsOf = new Map();", 1)[1].split("const toolRowsCache", 1)[0]
+    assert "list.slice(0, TOOL_CAP)" in JS and "`+${t} more`" in JS
+    # the layout: each card as tall as its chips, hierarchy lines from the card's real bottom
+    graph = JS.split("function renderGraph() {", 1)[1].split("\n  }\n", 1)[0]
+    assert "AH + (S.tools ? toolsHeight(a.id) : 0)" in graph and "y += ht + VGAP" in graph
+    assert "p.y + p.h" in graph and "p.y + AH]" not in graph and "p.y + AH}" not in graph
+    assert 'height: p.h + "px"' in JS
+    # a chip is a button beside the card, not inside it, and filters with the agent panel's own state
+    assert 'class: "tt-atools"' in graph and "nodeTools(a)" in JS.split("function renderTree() {", 1)[1].split("\n  }\n", 1)[0]
+    assert "openAgent(aid, { reset: true, tool:" in JS and "if (opts.tool != null) A.tool = opts.tool;" in JS
+    rules = {s: b for s, b, _a in _rules(CSS)}
+    assert "color: var(--red)" in rules[".tooltrace .tt-tfail"] and "var(--red)" in rules[".tooltrace .tt-tchip.tt-fail"]
+    assert "position: absolute" in rules[".tooltrace .tt-atools"] and "flex-wrap: wrap" in rules[".tooltrace .tt-ntools"]
+    # the list of a narrow container keeps this switch and hides the two that are about edges
+    mid = CSS.split("@container tooltrace (max-width: 760px) {", 1)[1].split("\n}", 1)[0]
+    assert ".tt-graph-pane .tt-toggle:not(.tt-keep)" in mid and 'toolsTog.classList.add("tt-keep")' in JS
+
+
 def test_standalone_page_is_made_of_the_same_two_files(tmp_path):
     out = tmp_path / "rec"
     export(FIX / "trace", out)

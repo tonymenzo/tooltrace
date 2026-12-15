@@ -47,7 +47,7 @@ The record's `index.html` is a single static page that needs no server or networ
 | Timeline | The run laid out in time |
 | Files | Every file with its hash, size, and origin |
 
-`index.html#c-<id>` opens a call directly, so a document can link its citations to the run. Keys `1` to `4` switch views and `/` goes to the search.
+`index.html#c-<id>` opens a call directly, so a document can link its citations to the run. Keys `1` to `4` switch views, `g` goes to the find box in the bar (an agent by name, calls by tool, anything by its id) and `/` to the search of the view. The Tools switch on the agent graph shows which tools each agent called.
 
 ## Redaction
 

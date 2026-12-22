@@ -134,6 +134,12 @@ run's commands.
 - `call`, `c-…`: the `calls.jsonl` entry (agent, toolkit, version, tool, args,
   ok, error, result head and hash, parent).
 - `call` nodes may carry `pending` (above); `result` may carry `chars`.
+- A `call` a script made, not the agent itself, carries `origin`: `{"kind": "script", "script", "cwd",
+  "pid"}` as toolbase recorded it (never a command line). When a command of the same agent ran that
+  script, the call has `ran_by` (the command's id) and the command has `ran_calls` (how many) and
+  `ran_script`. The calls of one run of a script (one process) go to one command: the first that
+  runs the script and ended no earlier than the run's last call, else the last that runs it and had
+  ended before the run began.
 - `command`, `cmd-<10 hex>`: a shell command or file-writing tool use from a
   transcript, or another tool of the harness (`builtin: true`: Read, Grep,
   Skill, ToolSearch; `rejected: true` for a toolkit tool the harness refused
@@ -161,6 +167,7 @@ run's commands.
 | `used` | call or command → file | existed before it started |
 | `generated` | call or command → file | written in its window |
 | `child_of` | call → call | a toolkit's inner call (`parent`) |
+| `ran` | command → call | a call made by the script the command ran (the call's `ran_by`) |
 
 A call's recorded files are `used` when their mtime is before the call started
 and `generated` when it falls in `[start − 0.5 s, end + 1 s]` (`basis:
@@ -232,6 +239,7 @@ Everything is in the `tb:` namespace (`urn:tooltrace:`); ids are
 | generated | `wasGeneratedBy` (entity, activity) |
 | spawned | `actedOnBehalfOf` (delegate child, responsible parent) |
 | child_of | `wasInformedBy` (informed child, informant parent) |
+| ran | `wasInformedBy` (informed call, informant command) |
 | sent | `wasAttributedTo` (message, sender) |
 | received | `wasInfluencedBy` (influencee recipient, influencer message) |
 

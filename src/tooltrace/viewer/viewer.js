@@ -118,7 +118,12 @@ function create(root, D, O, S, mountSignal) {
   const acts = NODES.filter(n => n.kind === "call" || n.kind === "command").sort(byTime);
   const msgs = NODES.filter(n => n.kind === "message").sort(byTime);
   const childCalls = new Map();
+  // the calls a script made, by the command that ran the script
+  const ranCalls = new Map();
+  const fromScript = n => n.kind === "call" && n.origin && n.origin.kind === "script";
+  const scriptName = n => { const p = n.origin && n.origin.script; return p ? String(p).split("/").pop() : "a script"; };
   for (const n of acts) if (n.kind === "call" && n.parent && byId.has(n.parent)) push(childCalls, n.parent, n);
+  for (const n of acts) if (fromScript(n) && n.ran_by && byId.has(n.ran_by)) push(ranCalls, n.ran_by, n);
   const FROWS = (FILES.rows || []).map((r, i) => ({ i, path: (FILES.dirs[r[0]] ? FILES.dirs[r[0]] + "/" : "") + r[1], bytes: r[2], sha: r[3], mtime: r[4], origin: r[5], gen: r[6], basis: r[7], node: r[8], copied: !!r[9], present: !!r[10], before: !!r[11], red: !!r[12] }));
   const rowsByNode = new Map(), rowsByGen = new Map(), rowByPath = new Map();
   for (const r of FROWS) { if (r.node) push(rowsByNode, r.node, r); if (r.gen) push(rowsByGen, r.gen, r); if (r.present) rowByPath.set(r.path, r); }
@@ -670,7 +675,7 @@ function create(root, D, O, S, mountSignal) {
   function box(n, opts) {
     opts = opts || {};
     const call = n.kind === "call", kind = itemKind(n), [stText, stCls, stTip] = stateOf(n);
-    const el = h("article", { class: `tt-box tt-${kind}` + (stCls === "bad" ? " tt-fail" : stCls === "run" ? " tt-pending" : ""), "data-id": n.id });
+    const el = h("article", { class: `tt-box tt-${kind}` + (fromScript(n) ? " tt-scripted" : "") + (stCls === "bad" ? " tt-fail" : stCls === "run" ? " tt-pending" : ""), "data-id": n.id });
     const isOpen = () => S.open.has(n.id) || !!opts.open;
     const titleText = call ? (n.tool || "call") : isShell(n) ? "shell" : (n.tool || "command");
     const kit = call ? (n.toolkit || "toolkit not recorded") + (n.version ? "@" + n.version : "") : kind === "harness" ? "harness" : (n.sources || [n.source]).filter(Boolean).join(" + ");
@@ -685,6 +690,8 @@ function create(root, D, O, S, mountSignal) {
         h("span", { title: fmtAbs(n._t0), text: `${off(n._t0, from)} \u00b7 ${fmtClock(n._t0)}` }),
         n.ts_end && n._t1 > n._t0 ? h("span", { title: "From when it was asked to when it returned", text: fmtDur(n._t1 - n._t0) }) : null,
         n.background ? h("span", { class: "tt-tag", text: "background" }) : null,
+        fromScript(n) ? h("span", { class: "tt-tag tt-from-script", title: "Called by a script the agent ran, not by the agent itself", text: "\u25C7 from " + scriptName(n) }) : null,
+        ranCalls.has(n.id) ? h("span", { class: "tt-tag tt-from-script", title: "Tool calls the script this command ran made", text: "\u25C7 " + plural(ranCalls.get(n.id).length, "tool call") }) : null,
         opts.agent ? h("span", { class: "tt-muted", text: label(n.agent) }) : null,
         h("span", { class: "tt-grow" }),
         h("button", { type: "button", class: "tt-id", title: "Copy a link to this", text: n.id, onclick: () => copyLink(n.id) })),
@@ -793,6 +800,17 @@ function create(root, D, O, S, mountSignal) {
     if (links) out.push(links);
     const kc = childCalls.get(n.id) || [];
     if (kc.length) out.push(sec(`Inner calls (${kc.length})`, null, h("div", { class: "tt-inner" }, kc.map(c => box(c)))));
+    const rc = ranCalls.get(n.id) || [];
+    if (rc.length) {
+      const bad = rc.filter(isFail).length;
+      out.push(sec(`Tool calls its script made (${rc.length}${bad ? `, ${bad} failed` : ""})`, null,
+        h("div", { class: "tt-ran" }, rc.map(c => h("button", { type: "button", class: "tt-link tt-ran-call" + (isFail(c) ? " tt-bad" : ""), title: c.id, text: c.tool || c.id, onclick: () => go(c.id) })))));
+    }
+    if (fromScript(n)) {
+      const by = n.ran_by && byId.get(n.ran_by);
+      out.push(h("div", { class: "tt-muted" }, "Called by the script ", h("span", { class: "tt-mono", title: n.origin.script || null, text: scriptName(n) }),
+        by ? [", run by ", h("button", { type: "button", class: "tt-link", text: by.id, onclick: () => go(by.id) })] : ", not by the agent itself"));
+    }
     if (n.parent && byId.has(n.parent)) out.push(h("div", { class: "tt-muted" }, "Launched by ", h("button", { type: "button", class: "tt-link", text: `${byId.get(n.parent).tool} ${n.parent}`, onclick: () => go(n.parent) })));
     if (n.writes_unmatched) out.push(sec("Wrote, since rewritten", null, h("div", { class: "tt-muted", text: n.writes_unmatched.join(", ") })));
     out.push(h("div", { class: "tt-actions" },

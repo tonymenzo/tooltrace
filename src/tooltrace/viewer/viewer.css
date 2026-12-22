@@ -200,6 +200,10 @@
 .tooltrace .tt-lbl, .tooltrace .tt-count { color: var(--dim); font-size: var(--tt-fs-xs); white-space: nowrap; flex: none; font-variant-numeric: tabular-nums; }
 .tooltrace .tt-tag { display: inline-block; border: 1px solid var(--faint); border-radius: var(--tt-r-s); padding: 0 6px; font-size: var(--tt-fs-xxs); line-height: 16px; color: var(--dim); white-space: nowrap; font-weight: 400; }
 .tooltrace .tt-tag.tt-inferred { border-style: dashed; margin-left: 6px; }
+/* a call a script made (not the agent itself), and the command that ran the script */
+.tooltrace .tt-tag.tt-from-script { border-color: var(--tt-link); color: var(--tt-link); white-space: nowrap; }
+.tooltrace .tt-box.tt-scripted { border-left: 2px solid var(--tt-link); }
+.tooltrace .tt-ran { display: flex; flex-wrap: wrap; gap: 4px 12px; }
 .tooltrace .tt-tip, .tooltrace .tt-toast {
   position: absolute; z-index: 40; max-width: min(420px, 80%);
   background: var(--fg); color: var(--bg); border-radius: var(--tt-r-s);

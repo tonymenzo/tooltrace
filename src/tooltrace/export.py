@@ -367,6 +367,83 @@ def shell_targets(text: str) -> List[str]:
     return out
 
 
+def _origin(origin: Any) -> Optional[Dict[str, Any]]:
+    """What is kept of a call's ``origin``: its kind, the script and where it ran, its process."""
+    if not isinstance(origin, dict) or not isinstance(origin.get("kind"), str):
+        return None
+    out: Dict[str, Any] = {"kind": origin["kind"]}
+    for key in ("script", "cwd"):
+        if isinstance(origin.get(key), str) and origin[key]:
+            out[key] = origin[key]
+    if isinstance(origin.get("pid"), int) and not isinstance(origin.get("pid"), bool):
+        out["pid"] = origin["pid"]
+    return out
+
+
+def runs_script(command: Any, script: str) -> bool:
+    """Whether a shell command runs ``script`` (a file name, or ``<stdin>``), as
+    against reading or writing it: an interpreter with the script after it on
+    the same command, or the file itself as the command. The viewer in a chat
+    (hylo) uses the same rule, so both attach a script's calls to one command."""
+    # The command as it was written: its line breaks and quotes say what is run and what is only named.
+    text = " ".join(str(part) for part in command) if isinstance(command, (list, tuple)) else (command if isinstance(command, str) else "")
+    if not text or not script:
+        return False
+    if script == "<stdin>":
+        return re.search(r"(?:^|[\s;&|(])python[\d.]*\s+-(?:\s|$)", text) is not None
+    name = re.escape(script)
+    interpreted = rf"(?:^|[\s;&|(])(?:python[\d.]*|bash|sh|zsh|node|uv\s+run)\s(?:[^\n;|&]*[\s/])?{name}(?![\w.-])"
+    itself = rf"(?:^|[;&|(\n])\s*(?:[\w.-]*/)+{name}(?![\w.-])"
+    return re.search(interpreted, text) is not None or re.search(itself, text) is not None
+
+
+def link_script_calls(nodes: Dict[str, Dict[str, Any]], add_edge: Any) -> None:
+    """Say which command ran each call a script made: ``ran_by`` on the call,
+    and a ``ran`` edge from the command. The calls of one run (an agent, a
+    script, a process) go to one command: the first that runs the script and
+    ended no earlier than the run's last call, since a harness may report a
+    command only when it ends; failing that the last that runs it and had
+    ended before the run began (a script started and left running). A run no
+    command accounts for is left unlinked."""
+    runs: Dict[Tuple[Any, str, Any], List[Dict[str, Any]]] = {}
+    for n in nodes.values():
+        o = n.get("origin") if n.get("kind") == "call" else None
+        if isinstance(o, dict) and o.get("kind") == "script" and o.get("script"):
+            runs.setdefault((n.get("agent"), o["script"], o.get("pid")), []).append(n)
+    if not runs:
+        return
+    by_agent: Dict[Any, List[Tuple[float, float, Dict[str, Any]]]] = {}
+    for n in nodes.values():
+        if n.get("kind") != "command" or n.get("builtin"):
+            continue
+        t0 = _epoch(n.get("ts_start"))
+        if t0 is None:
+            continue
+        t1 = _epoch(n.get("ts_end"))
+        by_agent.setdefault(n.get("agent"), []).append((t0, t1 if t1 is not None else t0, n))
+    taken: Set[str] = set()
+    for (agent, script, _pid), calls in sorted(runs.items(), key=lambda kv: min(_epoch(c.get("ts_start")) or 0.0 for c in kv[1])):
+        base = script.rsplit("/", 1)[-1]
+        starts = [t for t in (_epoch(c.get("ts_start")) for c in calls) if t is not None]
+        ends = [t for t in (_epoch(c.get("ts_end")) or _epoch(c.get("ts_start")) for c in calls) if t is not None]
+        if not starts:
+            continue
+        first, last = min(starts), max(ends or starts)
+        candidates = sorted((c for c in by_agent.get(agent, []) if runs_script(c[2].get("command"), base)), key=lambda c: c[1])
+        after = [c for c in candidates if c[1] >= last - 2.0 and c[0] <= last + 600.0 and c[2]["id"] not in taken]
+        before = [c for c in candidates if c[1] <= first + 2.0 and c[2]["id"] not in taken]
+        chosen = after[0] if after else (before[-1] if before else None)
+        if chosen is None:
+            continue
+        cmd = chosen[2]
+        taken.add(cmd["id"])
+        for c in calls:
+            c["ran_by"] = cmd["id"]
+            add_edge("ran", cmd["id"], c["id"])
+        cmd["ran_calls"] = len(calls)
+        cmd["ran_script"] = base
+
+
 def _carry_cwd(cmds: List[Dict[str, Any]], sandbox: Any) -> None:
     """Give a command its agent's working directory when its transcript has none.
     A harness with a persistent shell (Claude Code's Bash) keeps the directory a
@@ -809,6 +886,10 @@ def build(
             node["pending"] = True
         if c.get("tool_use_id"):
             node["tool_use_id"] = c["tool_use_id"]
+        origin = _origin(c.get("origin"))
+        if origin:
+            # A call a script made, not the agent itself (toolbase records where a call came from).
+            node["origin"] = origin
         g.add(node)
         if c.get("agent"):
             g.edge("called", str(c["agent"]), cid, ts=c.get("ts_start"))
@@ -1126,6 +1207,9 @@ def build(
                         "them, and only the trace toolbase captured has them (give it as the trace "
                         "directory)")
 
+    # ── which command ran each call a script made ──
+    link_script_calls(g.nodes, g.edge)
+
     # ── assemble ──
     nodes = list(g.nodes.values())
     stamps = [t for n in nodes for t in (_epoch(n.get("ts_start")), _epoch(n.get("ts_end")),
@@ -1263,6 +1347,8 @@ def to_prov(nodes: List[Dict[str, Any]], edges: List[Dict[str, Any]]) -> Dict[st
             r, body = "actedOnBehalfOf", {"prov:delegate": d, "prov:responsible": s}
         elif k == "child_of":
             r, body = "wasInformedBy", {"prov:informed": s, "prov:informant": d}
+        elif k == "ran":
+            r, body = "wasInformedBy", {"prov:informed": d, "prov:informant": s}
         elif k == "sent":
             r, body = "wasAttributedTo", {"prov:entity": d, "prov:agent": s}
         elif k == "received":
